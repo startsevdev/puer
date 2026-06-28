@@ -1,0 +1,60 @@
+#!/bin/bash
+#
+# Builds the Puer menu bar app and sets it to launch at login.
+# Run WITHOUT sudo:  ./build-menubar.sh
+
+set -e
+DIR="$(cd "$(dirname "$0")" && pwd)"
+APP="$HOME/Applications/Puer.app"
+AGENT="$HOME/Library/LaunchAgents/com.puer.app.plist"
+BIN="$APP/Contents/MacOS/Puer"
+
+# Clean up any previous version (old app name)
+launchctl bootout "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.user.lidsleep.menubar.plist" 2>/dev/null || true
+rm -f "$HOME/Library/LaunchAgents/com.user.lidsleep.menubar.plist"
+rm -rf "$HOME/Applications/LidSleep.app"
+
+echo "==> Compiling app..."
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+swiftc -O "$DIR/menubar/main.swift" -o "$BIN" -framework AppKit
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Puer</string>
+  <key>CFBundleDisplayName</key><string>Puer</string>
+  <key>CFBundleIdentifier</key><string>com.puer.app</string>
+  <key>CFBundleVersion</key><string>1.0</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleExecutable</key><string>Puer</string>
+  <key>LSUIElement</key><true/>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+</dict>
+</plist>
+PLIST
+
+echo "==> Setting up launch-at-login..."
+mkdir -p "$HOME/Library/LaunchAgents"
+cat > "$AGENT" <<AGENT
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.puer.app</string>
+  <key>ProgramArguments</key>
+  <array><string>$BIN</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key>
+  <dict><key>SuccessfulExit</key><false/></dict>
+</dict>
+</plist>
+AGENT
+
+echo "==> Restarting app..."
+launchctl bootout "gui/$(id -u)" "$AGENT" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$AGENT"
+
+echo "Done. The Puer icon should appear in the menu bar."

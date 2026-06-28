@@ -1,0 +1,10 @@
+# macOS
+.DS_Store
+
+# Build output
+*.app/
+build/
+*.o
+
+# Local docs assets that are generated
+# (keep docs/*.png if you add screenshots)

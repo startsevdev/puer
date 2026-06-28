@@ -1,0 +1,54 @@
+<svg width="380" height="300" viewBox="0 0 380 300" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, SF Pro Text, Helvetica, Arial, sans-serif">
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="#000" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+
+  <!-- menu bar strip -->
+  <rect x="0" y="0" width="380" height="34" fill="#f3f1ee"/>
+  <rect x="0" y="33" width="380" height="1" fill="#dad6d0"/>
+
+  <!-- menu bar icon (tea cup) -->
+  <g transform="translate(316,11)" stroke="#3a3a3a" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 4 H13 V10 a5.5 5.5 0 0 1 -11 0 Z"/>
+    <path d="M13 5 a3 3 0 0 1 0 5"/>
+    <path d="M2 14 H13"/>
+  </g>
+
+  <!-- dropdown panel -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="40" width="300" height="244" rx="12" fill="#fbfaf9"/>
+  </g>
+
+  <!-- status header -->
+  <text x="60" y="69" font-size="13" fill="#9a958e">Lid open — staying awake</text>
+  <rect x="56" y="82" width="268" height="1" fill="#ebe7e1"/>
+
+  <!-- Keep awake (toggle, on) -->
+  <text x="68" y="108" font-size="13.5" fill="#5a8f5a" font-weight="600">✓</text>
+  <text x="88" y="108" font-size="13.5" fill="#1d1d1f">Keep awake</text>
+
+  <!-- Sleep after lid closes (submenu) -->
+  <text x="88" y="138" font-size="13.5" fill="#1d1d1f">Sleep after lid closes</text>
+  <text x="306" y="138" font-size="13.5" fill="#b0aaa2">›</text>
+
+  <rect x="56" y="156" width="268" height="1" fill="#ebe7e1"/>
+
+  <!-- Sleep now -->
+  <text x="88" y="182" font-size="13.5" fill="#1d1d1f">Sleep now</text>
+
+  <!-- Quit -->
+  <text x="88" y="210" font-size="13.5" fill="#1d1d1f">Quit Puer</text>
+
+  <!-- submenu preview -->
+  <g filter="url(#shadow)">
+    <rect x="232" y="128" width="132" height="150" rx="10" fill="#fbfaf9"/>
+  </g>
+  <text x="250" y="154" font-size="12.5" fill="#1d1d1f">15 minutes</text>
+  <text x="250" y="178" font-size="12.5" fill="#1d1d1f">30 minutes</text>
+  <text x="244" y="202" font-size="12.5" fill="#5a8f5a" font-weight="600">✓</text>
+  <text x="262" y="202" font-size="12.5" fill="#1d1d1f">1 hour</text>
+  <text x="250" y="226" font-size="12.5" fill="#1d1d1f">2 hours</text>
+  <text x="250" y="250" font-size="12.5" fill="#1d1d1f">4 hours</text>
+</svg>
