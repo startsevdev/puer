@@ -1,8 +1,8 @@
 <h1 align="center">Puer</h1>
 
 <p align="center">
-  <b>Close the lid. Keep working.</b><br>
-  A tiny menu bar app that keeps your Mac awake — and lets it rest on your schedule.
+  <b>Close the lid. Let it keep working.</b><br>
+  A tiny menu bar app that keeps your Mac — and your AI agents — awake with the lid shut, then lets it rest on your schedule.
 </p>
 
 <p align="center">
@@ -13,9 +13,11 @@
 
 ## Your Mac shouldn't quit just because you closed the lid
 
-Downloads that need to finish. A build that's still running. A server, a sync, a render — all of it killed the moment you shut the screen.
+You kicked off a coding agent and walked away. Claude is mid-research, your build is still running, a long download is halfway done — and the moment you shut the screen, macOS pulls the plug on all of it.
 
-Puer keeps your Mac running with the lid closed, then lets it sleep when *you* decide — not the instant the hinge clicks shut.
+Puer keeps your Mac running with the lid closed, so your agent finishes the job while you're at lunch. Then it sleeps when *you* decide — not the instant the hinge clicks shut.
+
+Made for the people who leave an AI agent running and just want to *trust* it'll still be working when they open the lid.
 
 ## How it works
 
