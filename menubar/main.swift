@@ -79,18 +79,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let lid = lidClosed()
         let st = readStatus()
 
-        if !enabled {
-            setIcon(symbol: "cup.and.saucer")           // outline = off
-        } else if lid == true {
-            var t = ""
-            if let st = st, st.mode == "active" {
-                let left = max(0, st.limit - st.closed)
-                t = " \(left / 60)m"
-            }
-            setIcon(symbol: "moon.fill", title: t)       // lid closed, counting
-        } else {
-            setIcon(symbol: "cup.and.saucer.fill")       // awake
+        // Always a tea cup — that's Puer. Filled when on, outline when off.
+        // When the lid is closed, append a live countdown next to the cup.
+        let symbol = enabled ? "cup.and.saucer.fill" : "cup.and.saucer"
+        var t = ""
+        if enabled, lid == true, let st = st, st.mode == "active" {
+            let left = max(0, st.limit - st.closed)
+            t = " \(left / 60)m"
         }
+        setIcon(symbol: symbol, title: t)
 
         rebuildMenu(enabled: enabled, lid: lid, st: st)
     }
