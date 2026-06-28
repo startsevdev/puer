@@ -79,15 +79,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let lid = lidClosed()
         let st = readStatus()
 
-        // Always a tea cup — that's Puer. Filled when on, outline when off.
-        // When the lid is closed, append a live countdown next to the cup.
-        let symbol = enabled ? "cup.and.saucer.fill" : "cup.and.saucer"
-        var t = ""
-        if enabled, lid == true, let st = st, st.mode == "active" {
-            let left = max(0, st.limit - st.closed)
-            t = " \(left / 60)m"
-        }
-        setIcon(symbol: symbol, title: t)
+        // Just the tea cup — filled when on, outline when off. No countdown:
+        // the lid is closed when it would matter, so nobody would see it anyway.
+        setIcon(symbol: enabled ? "cup.and.saucer.fill" : "cup.and.saucer")
 
         rebuildMenu(enabled: enabled, lid: lid, st: st)
     }
