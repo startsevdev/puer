@@ -5,6 +5,9 @@ let STATUS_FILE = "/Users/Shared/.puer-status"
 let PAUSE_FLAG  = "/Users/Shared/.puer-paused"
 let LIMIT_FILE  = "/Users/Shared/.puer-limit"
 
+// "Never sleep" — a delay so large it's never reached in a session (~10 years).
+let NEVER = 315360000
+
 struct Status {
     var state: String   // open | closed
     var closed: Int      // seconds the lid has been closed
@@ -22,7 +25,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ("30 minutes", 1800),
         ("1 hour", 3600),
         ("2 hours", 7200),
+        ("3 hours", 10800),
         ("4 hours", 14400),
+        ("8 hours", 28800),
+        ("12 hours", 43200),
+        ("Never sleep", NEVER),
     ]
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -91,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let lid = lid else { return "Status unavailable" }
         if !lid { return "Lid open — staying awake" }
         if let st = st, st.mode == "active" {
+            if st.limit >= NEVER { return "Lid closed — staying awake" }
             let left = max(0, st.limit - st.closed)
             return "Lid closed — sleeping in \(left / 60)m \(left % 60)s"
         }
@@ -133,10 +141,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let sleepNow = NSMenuItem(title: "Sleep now", action: #selector(sleepNowAction), keyEquivalent: "")
-        sleepNow.target = self
-        menu.addItem(sleepNow)
-
         let quit = NSMenuItem(title: "Quit Puer", action: #selector(quitAction), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
@@ -151,13 +155,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? FileManager.default.removeItem(atPath: PAUSE_FLAG)             // turn ON
         }
         refresh()
-    }
-
-    @objc func sleepNowAction() {
-        let p = Process()
-        p.launchPath = "/usr/bin/osascript"
-        p.arguments = ["-e", "tell application \"System Events\" to sleep"]
-        try? p.run()
     }
 
     @objc func setLimitAction(_ sender: NSMenuItem) {

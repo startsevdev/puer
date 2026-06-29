@@ -32,7 +32,7 @@ That's it. No sessions to start, no timers to babysit.
 Everything lives in the menu bar:
 
 - **Keep awake** — the only toggle you'll touch. On means stay awake; off means sleep like stock macOS.
-- **Sleep after lid closes** — pick your window: 15 minutes to 4 hours. Close the lid, walk away, and your Mac winds down on its own.
+- **Sleep after lid closes** — pick your window: 15 minutes to 12 hours, or **Never** to stay awake even with the lid shut. Close the lid, walk away, and your Mac winds down on its own.
 
 A glance at the icon tells you the rest — open and awake, or closed with a live countdown to sleep.
 
