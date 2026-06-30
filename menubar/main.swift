@@ -16,7 +16,8 @@ struct Status {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    // Created in applicationDidFinishLaunching (see there for why), not here.
+    var statusItem: NSStatusItem!
     let menu = NSMenu()
     var timer: Timer?
 
@@ -33,11 +34,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ]
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        // Remember the icon's position in the menu bar. On notched Macs the
-        // system hides status items that get pushed under the notch; without an
-        // autosave name the position resets on every relaunch and the cup keeps
-        // vanishing. With it, once the user ⌘-drags the cup to a visible spot it
-        // stays put across relaunches and logins.
+        // First launch only: seed a saved position to the RIGHT of the notch.
+        // A brand-new status item otherwise defaults to a slot *under* the notch
+        // on notched Macs, where it's invisible. autosaveName (below) reads this
+        // back; the user can still drag the icon and the new spot sticks.
+        let posKey = "NSStatusItem Preferred Position com.puer.app.menubar"
+        if UserDefaults.standard.object(forKey: posKey) == nil {
+            UserDefaults.standard.set(450.0, forKey: posKey)
+        }
+
+        // Create the status item now that the run loop is up. Built any earlier
+        // (e.g. as a stored property) it never gets a real menu-bar slot — its
+        // window stays orphaned at the screen origin and the icon is invisible.
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.autosaveName = "com.puer.app.menubar"
         statusItem.menu = menu
         refresh()
