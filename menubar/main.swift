@@ -33,6 +33,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ]
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // Remember the icon's position in the menu bar. On notched Macs the
+        // system hides status items that get pushed under the notch; without an
+        // autosave name the position resets on every relaunch and the cup keeps
+        // vanishing. With it, once the user ⌘-drags the cup to a visible spot it
+        // stays put across relaunches and logins.
+        statusItem.autosaveName = "com.puer.app.menubar"
         statusItem.menu = menu
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
