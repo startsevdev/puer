@@ -50,6 +50,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: NSApplication.didChangeScreenParametersNotification,
             object: nil)
 
+        // Also re-home on space / active-display changes — e.g. leaving a
+        // full-screen app on the main display (which auto-hides that display's
+        // menu bar, so a status item there has no slot) or moving focus to
+        // another display. Same debounced recreate as a monitor change.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(screensChanged),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil)
+
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             self?.refresh()
         }
