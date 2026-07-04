@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     let menu = NSMenu()
     var timer: Timer?
+    var replaceWork: DispatchWorkItem?
 
     let presets: [(String, Int)] = [
         ("15 minutes", 900),
@@ -34,25 +35,115 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ]
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        // First launch only: seed a saved position to the RIGHT of the notch.
-        // A brand-new status item otherwise defaults to a slot *under* the notch
-        // on notched Macs, where it's invisible. autosaveName (below) reads this
-        // back; the user can still drag the icon and the new spot sticks.
-        let posKey = "NSStatusItem Preferred Position com.puer.app.menubar"
-        if UserDefaults.standard.object(forKey: posKey) == nil {
-            UserDefaults.standard.set(450.0, forKey: posKey)
-        }
+        installStatusItem("install")
 
-        // Create the status item now that the run loop is up. Built any earlier
-        // (e.g. as a stored property) it never gets a real menu-bar slot — its
-        // window stays orphaned at the screen origin and the icon is invisible.
+        // Re-place the item whenever the display arrangement changes — an
+        // external monitor plugged/unplugged, a resolution change, or the
+        // main-display switch that can happen around lid open/close. On a
+        // display change macOS rebuilds the menu bar on the (possibly new)
+        // main display and can leave our item orphaned off-screen: the process
+        // keeps running but the cup silently vanishes. Recreating it puts it
+        // back on the current main display. (See memory/menubar-icon-invisible.md.)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil)
+
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            self?.refresh()
+        }
+    }
+
+    // The display that owns the menu bar sits at the global origin (0,0).
+    func mainMenuBarScreen() -> NSScreen? {
+        NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main
+    }
+
+    // Seed the item's slot for the CURRENT main display — the right value is
+    // display-specific, and it changes when a monitor is plugged in or the main
+    // display is switched:
+    //  • Notched built-in as main → a fresh item defaults *under* the notch and
+    //    is invisible; ~450 pts from the right lands it just to the notch's right.
+    //  • Non-notched external as main → the from-right value is largely ignored
+    //    and 450 specifically lands the item clipped 20px off the right edge;
+    //    250 keeps it fully on-screen. (Placement here is a macOS multi-display
+    //    quirk — see memory/menubar-icon-invisible.md.)
+    // We re-apply on every (re)install so a display change can't leave a value
+    // that hides the cup. A manual ⌘-drag is respected until the next display
+    // change, at which point we reset to a known-good slot.
+    func applyPreferredPosition() {
+        let posKey = "NSStatusItem Preferred Position com.puer.app.menubar"
+        let notched = (mainMenuBarScreen()?.safeAreaInsets.top ?? 0) > 0
+        UserDefaults.standard.set(notched ? 450.0 : 250.0, forKey: posKey)
+    }
+
+    // Build the status item. Built any earlier than the run loop (e.g. as a
+    // stored property) it never gets a real menu-bar slot — its window stays
+    // orphaned at the screen origin and the icon is invisible.
+    func makeStatusItem() {
+        applyPreferredPosition()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.autosaveName = "com.puer.app.menubar"
         statusItem.menu = menu
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            self?.refresh()
+    }
+
+    func installStatusItem(_ tag: String) {
+        makeStatusItem()
+        ensurePlaced(tag: tag, attempt: 0)
+    }
+
+    // On multi-display setups (esp. an external monitor as the main display)
+    // macOS sometimes gives a brand-new status item NO real slot — its window
+    // lands off-screen (onScreen=no-screen) and the cup is invisible even though
+    // the app runs fine. The failure is racy: the same setup places the item one
+    // launch and orphans it the next. A fixed position can't beat a race, so we
+    // poll: if the button's window has no screen, tear the item down and rebuild
+    // it, until it lands on-screen or we exhaust the attempts.
+    func ensurePlaced(tag: String, attempt: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self = self else { return }
+            if self.statusItem?.button?.window?.screen != nil {
+                self.logPlacement("\(tag)#\(attempt)")   // placed
+                return
+            }
+            guard attempt < 8 else {
+                self.logPlacement("\(tag)#giveup")        // still orphaned
+                return
+            }
+            NSStatusBar.system.removeStatusItem(self.statusItem)
+            self.makeStatusItem()
+            self.ensurePlaced(tag: tag, attempt: attempt + 1)
         }
+    }
+
+    @objc func screensChanged() {
+        // Debounce: one reconfiguration can post several notifications, and the
+        // new menu bar isn't ready the instant the first one fires. Recreating
+        // is more reliable than nudging the existing item, which macOS may keep
+        // pinned to a display that no longer owns the menu bar.
+        replaceWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            if self.statusItem != nil {
+                NSStatusBar.system.removeStatusItem(self.statusItem)
+            }
+            self.installStatusItem("screensChanged")
+        }
+        replaceWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    // Log where the item's window landed, so a future "it vanished" report is
+    // diagnosable from /tmp/puer.err instead of guesswork. A winFrame at the
+    // screen origin (e.g. {0,-17}) or onScreen=no-screen means orphaned.
+    func logPlacement(_ tag: String) {
+        guard let b = statusItem?.button, let w = b.window else {
+            NSLog("puer[\(tag)]: no status button/window"); return
+        }
+        let onScreen = w.screen.map { NSStringFromRect($0.frame) } ?? "no-screen"
+        NSLog("puer[\(tag)]: winFrame=\(NSStringFromRect(w.frame)) onScreen=\(onScreen)")
     }
 
     // ── state ─────────────────────────────────────────────────────
