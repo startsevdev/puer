@@ -49,6 +49,8 @@ cat > "$AGENT" <<AGENT
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key>
   <dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardErrorPath</key><string>/tmp/puer.err</string>
+  <key>StandardOutPath</key><string>/tmp/puer.out</string>
 </dict>
 </plist>
 AGENT
