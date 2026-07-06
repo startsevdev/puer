@@ -21,6 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let menu = NSMenu()
     var timer: Timer?
     var replaceWork: DispatchWorkItem?
+    // Fingerprint of the display arrangement at the last (re)placement, so we can
+    // tell a real display change from a mere space/full-screen switch.
+    var lastScreenSig = ""
 
     let presets: [(String, Int)] = [
         ("15 minutes", 900),
@@ -36,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         installStatusItem("install")
+        lastScreenSig = screenSignature()
 
         // Re-place the item whenever the display arrangement changes — an
         // external monitor plugged/unplugged, a resolution change, or the
@@ -70,6 +74,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main
     }
 
+    // A fingerprint of the current display arrangement — each screen's frame and
+    // notch inset. Lets us distinguish a genuine display change (monitor plugged/
+    // unplugged, resolution, main-display switch) from a plain space or full-
+    // screen switch, which posts the very same notifications while leaving the
+    // arrangement identical.
+    func screenSignature() -> String {
+        NSScreen.screens
+            .map { "\(NSStringFromRect($0.frame))|\($0.safeAreaInsets.top)" }
+            .joined(separator: ",")
+    }
+
     // Seed the item's slot for the CURRENT main display — the right value is
     // display-specific, and it changes when a monitor is plugged in or the main
     // display is switched:
@@ -85,6 +100,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applyPreferredPosition() {
         let posKey = "NSStatusItem Preferred Position com.puer.app.menubar"
         let notched = (mainMenuBarScreen()?.safeAreaInsets.top ?? 0) > 0
+        // Remove first, then set. A plain set() to the same value is a no-op that
+        // a *hot* recreate ignores — macOS then drops the item at its default
+        // centre slot (under the notch). Clearing the key forces the slot to be
+        // honoured, the way it is on a cold launch (verified: install → x≈1075,
+        // right of the notch).
+        UserDefaults.standard.removeObject(forKey: posKey)
         UserDefaults.standard.set(notched ? 450.0 : 250.0, forKey: posKey)
     }
 
@@ -136,6 +157,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         replaceWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self = self else { return }
+            // Only recreate on a REAL display change. activeSpaceDidChange (and
+            // sometimes didChangeScreenParameters) also fire on every space /
+            // full-screen switch — constantly, on a machine with full-screen
+            // spaces. Recreating then re-homes a correctly-placed item under the
+            // notch (verified: install→x1075, then a spurious event→x820). If the
+            // arrangement is unchanged, leave the slot alone.
+            let sig = self.screenSignature()
+            if sig == self.lastScreenSig {
+                NSLog("puer[screensChanged]: config unchanged, keeping slot")
+                return
+            }
+            self.lastScreenSig = sig
             if self.statusItem != nil {
                 NSStatusBar.system.removeStatusItem(self.statusItem)
             }
