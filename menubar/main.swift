@@ -100,13 +100,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applyPreferredPosition() {
         let posKey = "NSStatusItem Preferred Position com.puer.app.menubar"
         let notched = (mainMenuBarScreen()?.safeAreaInsets.top ?? 0) > 0
-        // Remove first, then set. A plain set() to the same value is a no-op that
-        // a *hot* recreate ignores — macOS then drops the item at its default
-        // centre slot (under the notch). Clearing the key forces the slot to be
-        // honoured, the way it is on a cold launch (verified: install → x≈1075,
-        // right of the notch).
-        UserDefaults.standard.removeObject(forKey: posKey)
-        UserDefaults.standard.set(notched ? 450.0 : 250.0, forKey: posKey)
+        // Notched built-in main → 450 (right of the notch); non-notched external
+        // main → 250 (keeps it on-screen; without a preferred position an
+        // external-as-main setup orphans the item off the top — verified:
+        // install#giveup, onScreen=no-screen, in clamshell on a 1920×1080).
+        let val: Double = notched ? 450.0 : 250.0
+        // Write via CFPreferences to the explicit app-id domain and synchronize.
+        // This process's `UserDefaults.standard` writes do NOT persist to
+        // com.puer.app.plist (observed: set() vanishes, leaving {}), so the seed
+        // never reached macOS and the item had no slot. Reads DO see this domain
+        // (an external `defaults write 450` was honoured → x1075), so forcing the
+        // write here is what finally makes the seed stick.
+        UserDefaults.standard.set(val, forKey: posKey)
+        CFPreferencesSetAppValue(posKey as CFString, val as CFNumber, kCFPreferencesCurrentApplication)
+        CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
     }
 
     // Build the status item. Built any earlier than the run loop (e.g. as a
@@ -169,10 +176,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             self.lastScreenSig = sig
-            if self.statusItem != nil {
-                NSStatusBar.system.removeStatusItem(self.statusItem)
+            // Real display change. Do NOT tear the item down — a live status item
+            // migrates to the new menu-bar display on its own (that's how other
+            // apps' extras survive a lid-close into clamshell). Destroying and
+            // recreating loses the slot: a freshly-created item can't get one on
+            // an external-as-main display and orphans off-screen (verified: every
+            // preferred-position value + 28 retries all land no-screen). So give
+            // macOS a beat to move it, then rebuild ONLY if it actually orphaned.
+            self.logPlacement("screensChanged#migrate")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                guard let self = self else { return }
+                if self.statusItem?.button?.window?.screen != nil {
+                    self.logPlacement("screensChanged#kept")   // migrated, keep it
+                    return
+                }
+                if self.statusItem != nil {
+                    NSStatusBar.system.removeStatusItem(self.statusItem)
+                }
+                self.installStatusItem("screensChanged")   // last resort
             }
-            self.installStatusItem("screensChanged")
         }
         replaceWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
