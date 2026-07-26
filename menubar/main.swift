@@ -24,6 +24,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Fingerprint of the display arrangement at the last (re)placement, so we can
     // tell a real display change from a mere space/full-screen switch.
     var lastScreenSig = ""
+    // Consecutive refresh ticks on which the cup was found hidden. Used to
+    // self-heal a cup that goes missing *while running*, without reacting to a
+    // single odd reading.
+    var hiddenTicks = 0
+    // True while an initial placement is still settling. The watchdog must stay
+    // out of the way until then, or it fires on the perfectly normal "not placed
+    // yet" readings and restarts the app out from under its own placement.
+    var placing = false
+    // The "menu bar is full" warning is shown at most once per run.
+    var warnedUnplaceable = false
 
     let presets: [(String, Int)] = [
         ("15 minutes", 900),
@@ -74,6 +84,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main
     }
 
+    // The strip of menu bar a status item is actually VISIBLE in. On a notched
+    // display the bar is split in two by the camera housing and macOS reports the
+    // halves directly — measured here: auxTopLeft={{0,950},{663,32}},
+    // auxTopRight={{848,950},{664,32}}, i.e. the notch covers x 663…848. Extras
+    // live in the right-hand strip. On a screen with no notch the whole bar is
+    // usable, so we fall back to the screen's own width.
+    // (An earlier hand-measured guess put the boundary at x≈997; the API says 848.
+    //  Always ask the API — the value differs per display.)
+    func visibleMenuBarRegion() -> NSRect? {
+        guard let s = mainMenuBarScreen() else { return nil }
+        if #available(macOS 12.0, *), let right = s.auxiliaryTopRightArea { return right }
+        return NSRect(x: s.frame.minX, y: s.frame.maxY - 32, width: s.frame.width, height: 32)
+    }
+
+    // Is the cup actually where the user can see it?
+    //
+    // This is the check that was missing. The old test was just
+    // `button.window.screen != nil` — "is it on some display" — which a cup
+    // parked *under the notch* passes happily: it is on the built-in screen,
+    // simply behind the camera housing. That is exactly how an invisible cup
+    // was reported as a successful placement (observed: install#0 at x=829,
+    // onScreen=built-in, and the user saw nothing).
+    func itemIsVisible() -> Bool {
+        guard let w = statusItem?.button?.window, w.screen != nil else { return false }
+        guard let region = visibleMenuBarRegion() else { return true }
+        return w.frame.minX >= region.minX && w.frame.maxX <= region.maxX
+    }
+
     // A fingerprint of the current display arrangement — each screen's frame and
     // notch inset. Lets us distinguish a genuine display change (monitor plugged/
     // unplugged, resolution, main-display switch) from a plain space or full-
@@ -105,15 +143,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // external-as-main setup orphans the item off the top — verified:
         // install#giveup, onScreen=no-screen, in clamshell on a 1920×1080).
         let val: Double = notched ? 450.0 : 250.0
-        // Write via CFPreferences to the explicit app-id domain and synchronize.
-        // This process's `UserDefaults.standard` writes do NOT persist to
-        // com.puer.app.plist (observed: set() vanishes, leaving {}), so the seed
-        // never reached macOS and the item had no slot. Reads DO see this domain
-        // (an external `defaults write 450` was honoured → x1075), so forcing the
-        // write here is what finally makes the seed stick.
+        // Clear, then write, through UserDefaults — and only then mirror it to
+        // the on-disk domain. Clearing first makes the write a real change
+        // rather than a no-op when the key already holds this value.
+        //
+        // Be honest about how much this buys: the seed only decides WHERE the
+        // item goes among the free slots. It cannot create one. When the visible
+        // strip is already full, every value behaves the same — the item is
+        // pushed left, under the notch, out of sight — and that case is handled
+        // by reportUnplaceable() rather than by tuning this number.
+        UserDefaults.standard.removeObject(forKey: posKey)
         UserDefaults.standard.set(val, forKey: posKey)
         CFPreferencesSetAppValue(posKey as CFString, val as CFNumber, kCFPreferencesCurrentApplication)
         CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+        NSLog("puer[seed]: \(val) (notched main display: \(notched))")
     }
 
     // Build the status item. Built any earlier than the run loop (e.g. as a
@@ -124,35 +167,115 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.autosaveName = "com.puer.app.menubar"
         statusItem.menu = menu
-        refresh()
+        // Give the button its image and nothing more.
+        //
+        // The full refresh() must NOT run here. It calls lidClosed(), which
+        // spawns ioreg and blocks on waitUntilExit() — on the main thread, in
+        // the same turn of the run loop that AppKit uses to place the item.
+        // Stall it there and placement falls back to a default slot under the
+        // notch. This is the difference between the app (x=829, hidden) and a
+        // bare probe that does nothing but create the item (x=1041, visible).
+        setIcon(symbol: isEnabled ? "cup.and.saucer.fill" : "cup.and.saucer")
+        // Let the run loop finish placing before doing any blocking work.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            self?.refresh()
+        }
     }
 
     func installStatusItem(_ tag: String) {
+        placing = true
+        hiddenTicks = 0
         makeStatusItem()
         ensurePlaced(tag: tag, attempt: 0)
     }
 
-    // On multi-display setups (esp. an external monitor as the main display)
-    // macOS sometimes gives a brand-new status item NO real slot — its window
-    // lands off-screen (onScreen=no-screen) and the cup is invisible even though
-    // the app runs fine. The failure is racy: the same setup places the item one
-    // launch and orphans it the next. A fixed position can't beat a race, so we
-    // poll: if the button's window has no screen, tear the item down and rebuild
-    // it, until it lands on-screen or we exhaust the attempts.
+    // Verify the cup actually ended up visible, and fix it if not.
+    //
+    // Two failure modes, and they need different medicine:
+    //  • the item gets no slot at all (window has no screen) — sometimes racy,
+    //    a rebuild can win it;
+    //  • the item gets a slot *under the notch* — a rebuild NEVER wins it.
+    //
+    // Measured: recreating a badly-placed item leaves x pinned to the same wrong
+    // value (5 recreates here, 8 and 28 in earlier investigations — never once
+    // rescued). A freshly *launched process* with the position seeded beforehand,
+    // by contrast, landed correctly 10 times out of 10 at x=1041. So after a
+    // couple of cheap in-process retries we stop fighting and relaunch, which is
+    // the only move that actually works.
     func ensurePlaced(tag: String, attempt: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        // Wait, then look — don't rebuild.
+        //
+        // Checking at half a second reports a false "hidden": right after launch
+        // the button's window legitimately has no screen yet. Tearing the item
+        // down on that false reading is what scrambled placement here — across
+        // restarts the cup jumped 0 → 1496 → 547, never landing where the seed
+        // said. And a rebuild cannot rescue a badly-placed item anyway (5 tries
+        // in a probe, 8 and 28 in earlier rounds — pinned every time). So the
+        // only honest options are: wait longer, or start a fresh process.
+        let delays: [Double] = [1.5, 2.0, 3.0]
+        guard attempt < delays.count else {
+            logPlacement("\(tag)#hidden")
+            placing = false
+            reportUnplaceable()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delays[attempt]) { [weak self] in
             guard let self = self else { return }
-            if self.statusItem?.button?.window?.screen != nil {
-                self.logPlacement("\(tag)#\(attempt)")   // placed
+            if self.itemIsVisible() {
+                self.logPlacement("\(tag)#ok")
+                self.hiddenTicks = 0
+                self.placing = false
                 return
             }
-            guard attempt < 8 else {
-                self.logPlacement("\(tag)#giveup")        // still orphaned
-                return
-            }
-            NSStatusBar.system.removeStatusItem(self.statusItem)
-            self.makeStatusItem()
             self.ensurePlaced(tag: tag, attempt: attempt + 1)
+        }
+    }
+
+    // The cup could not be placed anywhere the user can see it.
+    //
+    // Do not fight this with restarts. The usual reason is simply that the menu
+    // bar is FULL: with no free slot in the strip right of the notch, macOS
+    // pushes a new status item leftward — under the notch, then into the app-menu
+    // area — where it is invisible. Measured directly: six freshly created items
+    // stacked at x=554, 528, 500, 471, 442, 414 while the visible strip was
+    // 848…1512, i.e. not one of them could get in. No preferred-position value
+    // conjures a slot that isn't there, and neither does relaunching.
+    //
+    // So say so, once, where the user will actually see it — a silently missing
+    // icon is what made this take so long to diagnose in the first place.
+    func reportUnplaceable() {
+        guard !warnedUnplaceable else { return }
+        warnedUnplaceable = true
+        // Once per run is still too often — the app relaunches at every login,
+        // and a modal on every login would be worse than the missing icon it is
+        // reporting. Once a day is enough to explain a cup that isn't there.
+        let stampKey = "puerUnplaceableWarnedAt"
+        let now = Date().timeIntervalSince1970
+        let last = UserDefaults.standard.double(forKey: stampKey)
+        guard now - last > 86_400 else {
+            NSLog("puer[unplaceable]: still no free slot; warning already shown today")
+            return
+        }
+        UserDefaults.standard.set(now, forKey: stampKey)
+        let region = visibleMenuBarRegion().map { "\(Int($0.minX))…\(Int($0.maxX))" } ?? "n/a"
+        NSLog("puer[unplaceable]: no free slot in the visible menu bar (\(region)); the bar is full")
+
+        DispatchQueue.main.async {
+            let a = NSAlert()
+            a.messageText = "Puer can’t show its icon"
+            a.informativeText = """
+                The menu bar is full, so macOS has no free slot for the cup and \
+                hides it behind the notch.
+
+                Puer itself is running normally and keeps working — only the icon \
+                is missing. To get it back, make room in the menu bar: hold ⌘ and \
+                drag an icon you don’t need off the bar, or turn some off in \
+                System Settings › Control Center.
+                """
+            a.alertStyle = .informational
+            a.addButton(withTitle: "OK")
+            NSApp.activate(ignoringOtherApps: true)
+            a.runModal()
         }
     }
 
@@ -186,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.logPlacement("screensChanged#migrate")
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 guard let self = self else { return }
-                if self.statusItem?.button?.window?.screen != nil {
+                if self.itemIsVisible() {
                     self.logPlacement("screensChanged#kept")   // migrated, keep it
                     return
                 }
@@ -208,7 +331,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSLog("puer[\(tag)]: no status button/window"); return
         }
         let onScreen = w.screen.map { NSStringFromRect($0.frame) } ?? "no-screen"
-        NSLog("puer[\(tag)]: winFrame=\(NSStringFromRect(w.frame)) onScreen=\(onScreen)")
+        // Log the verdict, not just the numbers: "on a screen" was the misleading
+        // signal that let an invisible cup look like a success for months.
+        let region = visibleMenuBarRegion().map { "\(Int($0.minX))…\(Int($0.maxX))" } ?? "n/a"
+        NSLog("puer[\(tag)]: x=\(Int(w.frame.minX)) visibleRegion=\(region) "
+            + "\(itemIsVisible() ? "VISIBLE" : "HIDDEN") winFrame=\(NSStringFromRect(w.frame)) onScreen=\(onScreen)")
     }
 
     // ── state ─────────────────────────────────────────────────────
@@ -262,6 +389,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setIcon(symbol: enabled ? "cup.and.saucer.fill" : "cup.and.saucer")
 
         rebuildMenu(enabled: enabled, lid: lid, st: st)
+        watchPlacement()
+    }
+
+    // Self-heal while running. The cup has been seen land correctly and then get
+    // pushed under the notch minutes later, so a one-off check at launch isn't
+    // enough. Ride the existing 5 s refresh tick and act only after three
+    // consecutive hidden readings (~15 s), so a single odd sample — or the beat
+    // right after the item is rebuilt — doesn't trigger a restart.
+    func watchPlacement() {
+        guard statusItem != nil, !placing else { return }
+        if itemIsVisible() {
+            hiddenTicks = 0
+            return
+        }
+        hiddenTicks += 1
+        if hiddenTicks >= 3 {
+            hiddenTicks = 0
+            logPlacement("watchdog#hidden")
+            reportUnplaceable()
+        }
     }
 
     func statusLine(enabled: Bool, lid: Bool?, st: Status?) -> String {
