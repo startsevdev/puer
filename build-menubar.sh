@@ -30,7 +30,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>Puer</string>
-  <key>LSUIElement</key><true/>
+  <!-- Deliberately NOT an LSUIElement. Puer needs a Dock icon so its window is
+       always reachable: when the menu bar is full macOS has no slot for the cup
+       and hides it, and a menu-bar-only app would then be unreachable. -->
   <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict>
 </plist>

@@ -35,6 +35,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // The "menu bar is full" warning is shown at most once per run.
     var warnedUnplaceable = false
 
+    // The window and its controls. Built lazily the first time it's shown.
+    var window: NSWindow?
+    var statusLabel: NSTextField!
+    var awakeCheckbox: NSButton!
+    var limitPopup: NSPopUpButton!
+    var noteLabel: NSTextField!
+
     let presets: [(String, Int)] = [
         ("15 minutes", 900),
         ("30 minutes", 1800),
@@ -260,23 +267,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let region = visibleMenuBarRegion().map { "\(Int($0.minX))…\(Int($0.maxX))" } ?? "n/a"
         NSLog("puer[unplaceable]: no free slot in the visible menu bar (\(region)); the bar is full")
 
-        DispatchQueue.main.async {
-            let a = NSAlert()
-            a.messageText = "Puer can’t show its icon"
-            a.informativeText = """
-                The menu bar is full, so macOS has no free slot for the cup and \
-                hides it behind the notch.
-
-                Puer itself is running normally and keeps working — only the icon \
-                is missing. To get it back, make room in the menu bar: hold ⌘ and \
-                drag an icon you don’t need off the bar, or turn some off in \
-                System Settings › Control Center.
-                """
-            a.alertStyle = .informational
-            a.addButton(withTitle: "OK")
-            NSApp.activate(ignoringOtherApps: true)
-            a.runModal()
-        }
+        // Open the window rather than throw up a modal. The window carries the
+        // same explanation in its note *and* gives the user working controls —
+        // a dialog would only announce that the icon is missing and leave them
+        // with no way to reach Puer at all.
+        DispatchQueue.main.async { [weak self] in self?.showWindow() }
     }
 
     @objc func screensChanged() {
@@ -348,8 +343,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do { try p.run() } catch { return nil }
         p.waitUntilExit()
         let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        guard out.contains("AppleClamshellState") else { return nil }
-        return out.contains("= Yes")
+        // Read the value off the AppleClamshellState line itself.
+        //
+        // `ioreg -r -k … -d 1` prints the whole matching object, not just the key
+        // we asked for, and several of its other properties are "Yes" —
+        // IOPMUserIsActive, SleepDisabled, AppleClamshellCausesSleep, Standby
+        // Enabled, IOPMUserTriggeredFullWake. So a bare `out.contains("= Yes")`
+        // matched one of those and reported the lid closed while it was open,
+        // every single time. Sleep behaviour was never affected (the daemon does
+        // its own, correct, per-line parse) but the status text always lied.
+        for line in out.split(separator: "\n") where line.contains("\"AppleClamshellState\"") {
+            return line.contains("Yes")
+        }
+        return nil
     }
 
     var isEnabled: Bool { !FileManager.default.fileExists(atPath: PAUSE_FLAG) }
@@ -389,6 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setIcon(symbol: enabled ? "cup.and.saucer.fill" : "cup.and.saucer")
 
         rebuildMenu(enabled: enabled, lid: lid, st: st)
+        syncWindow()
         watchPlacement()
     }
 
@@ -459,10 +466,123 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        let openWindow = NSMenuItem(title: "Open Puer Window…", action: #selector(openWindowAction),
+                                    keyEquivalent: "")
+        openWindow.target = self
+        menu.addItem(openWindow)
+
+        menu.addItem(.separator())
+
         let quit = NSMenuItem(title: "Quit Puer", action: #selector(quitAction), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
     }
+
+    // ── window ────────────────────────────────────────────────────
+    //
+    // The menu bar cannot be relied on: when the bar is full there is no slot
+    // for the cup and macOS hides it under the notch, with nothing the app can
+    // do about it (see reportUnplaceable). The window is the control surface
+    // that always works — reachable from the Dock, whatever the bar is doing.
+
+    func makeWindow() {
+        guard window == nil else { return }
+
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 240),
+                         styleMask: [.titled, .closable, .miniaturizable],
+                         backing: .buffered, defer: false)
+        w.title = "Puer"
+        w.isReleasedWhenClosed = false   // closing hides it; the Dock icon reopens
+        w.center()
+
+        statusLabel = NSTextField(labelWithString: "")
+        statusLabel.font = .systemFont(ofSize: 15, weight: .medium)
+
+        awakeCheckbox = NSButton(checkboxWithTitle: "Keep awake", target: self,
+                                 action: #selector(toggleFromWindow))
+
+        let limitCaption = NSTextField(labelWithString: "Sleep after lid closes")
+        limitCaption.textColor = .secondaryLabelColor
+
+        limitPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        for (label, _) in presets { limitPopup.addItem(withTitle: label) }
+        limitPopup.target = self
+        limitPopup.action = #selector(limitChangedInWindow)
+
+        noteLabel = NSTextField(wrappingLabelWithString: "")
+        noteLabel.textColor = .secondaryLabelColor
+        noteLabel.font = .systemFont(ofSize: 11)
+
+        let quit = NSButton(title: "Quit Puer", target: self, action: #selector(quitAction))
+        quit.bezelStyle = .rounded
+
+        let stack = NSStackView(views: [statusLabel, awakeCheckbox, limitCaption,
+                                        limitPopup, noteLabel, quit])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.setCustomSpacing(20, after: noteLabel)
+
+        let content = NSView()
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: content.topAnchor),
+            noteLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 340),
+        ])
+        w.contentView = content
+        window = w
+        syncWindow()
+    }
+
+    func showWindow() {
+        makeWindow()
+        syncWindow()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    // Push current state into the window's controls. Cheap, and only does work
+    // when the window actually exists and is on screen.
+    func syncWindow() {
+        guard let w = window, w.isVisible || !w.isReleasedWhenClosed else { return }
+        guard statusLabel != nil else { return }
+        let enabled = isEnabled
+        statusLabel.stringValue = statusLine(enabled: enabled, lid: lidClosed(), st: readStatus())
+        awakeCheckbox.state = enabled ? .on : .off
+        let cur = currentLimit()
+        if let idx = presets.firstIndex(where: { $0.1 == cur }) {
+            limitPopup.selectItem(at: idx)
+        }
+        noteLabel.stringValue = itemIsVisible()
+            ? ""
+            : "The cup isn’t in the menu bar — the bar is full, so macOS has no free "
+            + "slot for it. Puer still works; use this window, or make room in the bar."
+    }
+
+    @objc func toggleFromWindow() {
+        toggleEnabled()
+        syncWindow()
+    }
+
+    @objc func limitChangedInWindow() {
+        let idx = limitPopup.indexOfSelectedItem
+        guard presets.indices.contains(idx) else { return }
+        try? String(presets[idx].1).write(toFile: LIMIT_FILE, atomically: true, encoding: .utf8)
+        refresh()
+    }
+
+    // Clicking the Dock icon with no window open should bring it back.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { showWindow() }
+        return true
+    }
+
+    // Closing the window must not quit — Puer goes on running for the daemon.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     // ── actions ───────────────────────────────────────────────────
 
@@ -482,11 +602,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refresh()
     }
 
+    @objc func openWindowAction() { showWindow() }
+
     @objc func quitAction() { NSApp.terminate(nil) }
 }
 
 let app = NSApplication.shared
-app.setActivationPolicy(.accessory)
+
+// A regular app, not a menu-bar-only accessory: that puts Puer in the Dock, so
+// there is always a way to open its window and reach the controls even when the
+// menu bar has no free slot for the cup. The app does NOT activate itself at
+// launch — it just sits in the Dock until the user wants it (or until the cup
+// turns out to be unplaceable, which opens the window on its own).
+app.setActivationPolicy(.regular)
+
+// Minimal main menu, so the standard shortcuts work (⌘Q to quit, ⌘W to close
+// the window). Without one a .regular app has no menu bar of its own at all.
+let mainMenu = NSMenu()
+let appMenuItem = NSMenuItem()
+let appMenu = NSMenu()
+appMenu.addItem(withTitle: "About Puer", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+appMenu.addItem(.separator())
+appMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+appMenu.addItem(withTitle: "Quit Puer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+appMenuItem.submenu = appMenu
+mainMenu.addItem(appMenuItem)
+app.mainMenu = mainMenu
+
 let delegate = AppDelegate()
 app.delegate = delegate
 app.run()
