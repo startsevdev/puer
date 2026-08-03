@@ -398,30 +398,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // translucent bar, and the inverted look while the menu is open. A coloured
     // image gets all three wrong — which is why the bar keeps the flat bowl
     // while the Dock gets the orange one.
-    lazy var barGlyph: NSImage? = {
-        guard let path = Bundle.main.path(forResource: "tea", ofType: "png"),
-              let img = NSImage(contentsOfFile: path), img.size.height > 0 else {
-            NSLog("puer[icon]: no bundled tea.png — falling back to the SF Symbol cup")
-            return nil
+    // Two drawings of the same bowl: solid and steaming when Puer is holding the
+    // Mac awake, a bare outline when it isn't. Same distinction the SF Symbol
+    // cup made with .fill, and the one macOS itself uses — filled means doing
+    // something.
+    //
+    // Both PNGs are the SAME 512x512 canvas with the bowl on the SAME
+    // coordinates; the outline one simply has the steam erased rather than
+    // cropped out. That is what keeps the swap quiet: scaled from the full
+    // canvas, the bowl lands in exactly the same place at exactly the same size
+    // in both states, so switching Puer on and off doesn't make the item jump,
+    // resize, or stretch. Sizing by the ink instead would blow the outline bowl
+    // up to fill the whole box the moment the steam went away.
+    //
+    // isTemplate is the other half: macOS then draws the silhouette in the bar's
+    // own colour, so it follows light/dark, the wallpaper tint behind a
+    // translucent bar, and the inverted look while the menu is open. A coloured
+    // image gets all three wrong — which is why the bar gets a flat bowl while
+    // the Dock gets the orange one.
+    lazy var barGlyphs: [Bool: NSImage] = {
+        var out: [Bool: NSImage] = [:]
+        for (enabled, name) in [(true, "tea"), (false, "tea-off")] {
+            guard let path = Bundle.main.path(forResource: name, ofType: "png"),
+                  let img = NSImage(contentsOfFile: path), img.size.height > 0 else {
+                NSLog("puer[icon]: no bundled \(name).png — falling back to the SF Symbol cup")
+                continue
+            }
+            let box: CGFloat = 15   // the art has no padding of its own, so a hair under an SF Symbol
+            let k = min(box / img.size.width, box / img.size.height)
+            img.size = NSSize(width: (img.size.width * k).rounded(),
+                              height: (img.size.height * k).rounded())
+            img.isTemplate = true
+            out[enabled] = img
+            NSLog("puer[icon]: \(enabled ? "on" : "off") glyph from \(path)")
         }
-        NSLog("puer[icon]: menu-bar glyph from \(path)")
-        // Fit inside a box rather than pinning the height: the bowl is a wide,
-        // short shape, and sizing it by height alone makes it run far wider than
-        // its neighbours in the bar. The art has no padding of its own, so the
-        // box is a little under what a padded SF Symbol would use.
-        let box = NSSize(width: 20, height: 14)
-        let k = min(box.width / img.size.width, box.height / img.size.height)
-        img.size = NSSize(width: (img.size.width * k).rounded(), height: (img.size.height * k).rounded())
-        img.isTemplate = true
-        return img
+        return out
     }()
 
-    // Off is shown by dimming, not by a second drawing: there is one piece of
-    // art, and a half-lit bowl reads as "not doing anything" on sight. (The
-    // fallback matters for a binary run straight from swiftc, with no bundle
-    // around it — the tests do exactly that.)
+    // The fallback matters for a binary run straight from swiftc, with no bundle
+    // around it — the tests do exactly that.
     func setIcon(enabled: Bool) {
-        if let img = barGlyph {
+        if let img = barGlyphs[enabled] {
             statusItem.button?.image = img
         } else if let img = NSImage(systemSymbolName: enabled ? "cup.and.saucer.fill" : "cup.and.saucer",
                                     accessibilityDescription: "Puer") {
@@ -429,12 +446,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusItem.button?.image = img
         }
         statusItem.button?.imagePosition = .imageOnly
-        statusItem.button?.alphaValue = enabled ? 1.0 : 0.45
     }
 
     @objc func refresh() {
-        // Just the bowl — lit when on, dimmed when off. No countdown: the lid is
-        // closed when it would matter, so nobody would see it anyway.
+        // Just the bowl — solid and steaming when on, an outline when off. No
+        // countdown: the lid is closed when it would matter, so nobody would see
+        // it anyway.
         setIcon(enabled: isEnabled)
 
         // The lid is no longer read on every tick — only syncWindow needs it, and

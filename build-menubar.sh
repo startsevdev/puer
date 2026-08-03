@@ -18,15 +18,20 @@ echo "==> Compiling app..."
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O "$DIR/menubar/main.swift" -o "$BIN" -framework AppKit
 
-# The icon is drawn from source (icon/PuerIcon.swift), so it is regenerated only
-# when that source is newer than the .icns we already have.
-if [ ! -f "$DIR/icon/AppIcon.icns" ] || [ "$DIR/icon/PuerIcon.swift" -nt "$DIR/icon/AppIcon.icns" ]; then
+# The icon is generated from icon/PuerIcon.swift AND icon/tea.png, so it is
+# rebuilt when either is newer than the .icns we already have. (Watching only
+# the .swift left a stale icon behind the first time the artwork was replaced.)
+if [ ! -f "$DIR/icon/AppIcon.icns" ] \
+   || [ "$DIR/icon/PuerIcon.swift" -nt "$DIR/icon/AppIcon.icns" ] \
+   || [ "$DIR/icon/tea.png" -nt "$DIR/icon/AppIcon.icns" ]; then
   echo "==> Rendering app icon..."
   "$DIR/icon/make-icon.sh" "$DIR/icon/AppIcon.icns"
 fi
 cp "$DIR/icon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
-# The same bowl serves as the menu-bar glyph, drawn as a template image.
+# The menu-bar glyphs: the same bowl solid (on) and outlined (off), both drawn
+# as template images. tea.png doubles as the source of the app icon above.
 cp "$DIR/icon/tea.png" "$APP/Contents/Resources/tea.png"
+cp "$DIR/icon/tea-off.png" "$APP/Contents/Resources/tea-off.png"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

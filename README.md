@@ -85,13 +85,15 @@ Puer is two small pieces:
 | `puer-daemon.sh` | the background service |
 | `com.puer.daemon.plist` | `launchd` definition (runs as root) |
 | `menubar/main.swift` | the menu bar app |
-| `icon/PuerIcon.swift`, `icon/tea.png` | the artwork: `tea.png` is both the menu-bar glyph and, over a Claude-orange squircle, the app icon |
+| `icon/PuerIcon.swift`, `icon/tea*.png` | the artwork: `tea.png` is the app icon and the menu-bar glyph, `tea-off.png` the outlined one shown while Puer is off |
 | `install.sh` / `uninstall.sh` | set up / remove the service |
 | `build-menubar.sh` | compile and install the app (renders the icon too) |
 | `tests/test-daemon.sh` | drives the daemon through its states with stubbed `pmset`/`ioreg` |
 | `tests/test-menu.sh` | asserts the menu shows one choice, correctly ticked |
 
-The app icon is generated, not a checked-in image: `./icon/make-icon.sh` composes `icon/tea.png` in cream over a Claude-orange squircle and writes every size in the iconset. The same PNG is the menu-bar glyph. Drop in a different `tea.png` and re-run it — `icon/tea-outline.png` (as drawn, with steam) and `icon/tea-filled.png` sit beside it as the untouched originals.
+The app icon is generated, not a checked-in image: `./icon/make-icon.sh` composes `icon/tea.png` in cream over a Claude-orange squircle and writes every size in the iconset. Drop in a different `tea.png` and re-run it.
+
+In the menu bar the same bowl is a template image — solid while Puer is holding the Mac awake, and `tea-off.png`'s outline while it isn't. Both PNGs share one canvas with the bowl on the same coordinates, so the item doesn't shift or resize when the state changes.
 
 Default sleep delay lives in `puer-daemon.sh` (`DEFAULT_LIMIT`), or just pick it from the menu.
 
