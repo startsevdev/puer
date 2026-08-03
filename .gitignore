@@ -8,3 +8,6 @@ build/
 
 # Local docs assets that are generated
 # (keep docs/*.png if you add screenshots)
+
+# Working notes, kept local on purpose — they are for us, not for the repo
+memory/

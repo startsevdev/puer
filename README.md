@@ -119,7 +119,6 @@ Neither needs root and neither touches your real power settings. `test-daemon.sh
 | `icon/PuerHero.swift`, `icon/make-hero.sh` | the banners on this page, drawn from the same bowl |
 | `install.sh`, `uninstall.sh`, `build-menubar.sh` | setup and removal |
 | `tests/test-daemon.sh`, `tests/test-menu.sh` | the two test scripts above |
-| `memory/` | write-ups of the incidents behind some of these decisions — why the icon hides behind the notch, why a switched-off Puer once left a Mac awake in a bag for 25 hours |
 
 </details>
 
