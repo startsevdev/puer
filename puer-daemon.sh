@@ -21,12 +21,18 @@ LIMIT_FILE="/Users/Shared/.puer-limit"
 STATUS_FILE="/Users/Shared/.puer-status"
 
 closed=0
-applied=""
+
+# Read the flag back from the system instead of remembering what we last wrote.
+# A cached value goes stale the moment anything else touches disablesleep, and a
+# paused Puer — which writes 0 once and then only ever takes the pause branch —
+# would never notice the Mac had been left unable to sleep.
+read_ds() {
+  /usr/bin/pmset -g 2>/dev/null | /usr/bin/awk '/SleepDisabled/{print $2; exit}'
+}
 
 set_ds() {
-  if [ "$applied" != "$1" ]; then
+  if [ "$(read_ds)" != "$1" ]; then
     /usr/bin/pmset -a disablesleep "$1"
-    applied="$1"
   fi
 }
 
