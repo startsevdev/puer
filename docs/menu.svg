@@ -9,11 +9,11 @@
   <rect x="0" y="0" width="380" height="34" fill="#f3f1ee"/>
   <rect x="0" y="33" width="380" height="1" fill="#dad6d0"/>
 
-  <!-- menu bar icon (tea cup) -->
-  <g transform="translate(266,11)" stroke="#3a3a3a" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 4 H13 V10 a5.5 5.5 0 0 1 -11 0 Z"/>
-    <path d="M13 5 a3 3 0 0 1 0 5"/>
-    <path d="M2 14 H13"/>
+  <!-- menu bar glyph: the same bowl as the app icon, as a template image -->
+  <g transform="translate(266,9)" fill="#3a3a3a">
+    <path d="M9.1 0.5 c2 1 2.3 2.2 1.1 3.4 -0.9 0.9 -1.1 1.5 -0.8 2.1 -2 -1 -2.3 -2.2 -1.1 -3.4 0.9 -0.9 1.1 -1.5 0.8 -2.1 z"/>
+    <path d="M1.7 7.4 h14.6 a0.7 0.7 0 0 1 0.7 0.8 l-0.2 1.6 H1.2 L1 8.2 a0.7 0.7 0 0 1 0.7 -0.8 z"/>
+    <path d="M1.5 10.9 h15 a7.5 7.5 0 0 1 -15 0 z"/>
   </g>
 
   <!-- dropdown panel -->

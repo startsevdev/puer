@@ -33,7 +33,7 @@ That's it. No sessions to start, no timers to babysit.
 
 ## One setting. That's the whole app.
 
-Click the cup and answer one question — *how long should the Mac keep going after I close the lid?*
+Click the bowl and answer one question — *how long should the Mac keep going after I close the lid?*
 
 - **Off — sleep as usual** — Puer stands down and macOS behaves exactly as it did before you installed it.
 - **15 minutes … 12 hours** — close the lid, walk away, and your Mac winds down on its own.
@@ -85,7 +85,7 @@ Puer is two small pieces:
 | `puer-daemon.sh` | the background service |
 | `com.puer.daemon.plist` | `launchd` definition (runs as root) |
 | `menubar/main.swift` | the menu bar app |
-| `icon/PuerIcon.swift`, `icon/tea.png` | the app icon: background in code, bowl from the PNG |
+| `icon/PuerIcon.swift`, `icon/tea.png` | the artwork: `tea.png` is both the menu-bar glyph and, over a Claude-orange squircle, the app icon |
 | `install.sh` / `uninstall.sh` | set up / remove the service |
 | `build-menubar.sh` | compile and install the app (renders the icon too) |
 | `tests/test-daemon.sh` | drives the daemon through its states with stubbed `pmset`/`ioreg` |

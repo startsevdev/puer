@@ -195,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Stall it there and placement falls back to a default slot under the
         // notch. This is the difference between the app (x=829, hidden) and a
         // bare probe that does nothing but create the item (x=1041, visible).
-        setIcon(symbol: isEnabled ? "cup.and.saucer.fill" : "cup.and.saucer")
+        setIcon(enabled: isEnabled)
         // Let the run loop finish placing before doing any blocking work.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             self?.refresh()
@@ -389,19 +389,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // ── rendering ─────────────────────────────────────────────────
 
-    func setIcon(symbol: String, title: String = "") {
-        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: "Puer") {
+    // The bowl from the app icon, sized for the menu bar. Loaded once — the
+    // refresh tick runs every 5 s and reading a PNG off disk that often would be
+    // silly.
+    //
+    // isTemplate is the whole point: macOS then draws the silhouette in the
+    // bar's own colour, so it follows light/dark, the wallpaper tint behind a
+    // translucent bar, and the inverted look while the menu is open. A coloured
+    // image gets all three wrong — which is why the bar keeps the flat bowl
+    // while the Dock gets the orange one.
+    lazy var barGlyph: NSImage? = {
+        guard let path = Bundle.main.path(forResource: "tea", ofType: "png"),
+              let img = NSImage(contentsOfFile: path), img.size.height > 0 else {
+            NSLog("puer[icon]: no bundled tea.png — falling back to the SF Symbol cup")
+            return nil
+        }
+        NSLog("puer[icon]: menu-bar glyph from \(path)")
+        let h: CGFloat = 15   // the art runs edge to edge, so it needs less than a padded SF Symbol
+        img.size = NSSize(width: (h * img.size.width / img.size.height).rounded(), height: h)
+        img.isTemplate = true
+        return img
+    }()
+
+    // Off is shown by dimming, not by a second drawing: there is one piece of
+    // art, and a half-lit bowl reads as "not doing anything" on sight. (The
+    // fallback matters for a binary run straight from swiftc, with no bundle
+    // around it — the tests do exactly that.)
+    func setIcon(enabled: Bool) {
+        if let img = barGlyph {
+            statusItem.button?.image = img
+        } else if let img = NSImage(systemSymbolName: enabled ? "cup.and.saucer.fill" : "cup.and.saucer",
+                                    accessibilityDescription: "Puer") {
             img.isTemplate = true
             statusItem.button?.image = img
-            statusItem.button?.imagePosition = title.isEmpty ? .imageOnly : .imageLeft
         }
-        statusItem.button?.title = title
+        statusItem.button?.imagePosition = .imageOnly
+        statusItem.button?.alphaValue = enabled ? 1.0 : 0.45
     }
 
     @objc func refresh() {
-        // Just the tea cup — filled when on, outline when off. No countdown:
-        // the lid is closed when it would matter, so nobody would see it anyway.
-        setIcon(symbol: isEnabled ? "cup.and.saucer.fill" : "cup.and.saucer")
+        // Just the bowl — lit when on, dimmed when off. No countdown: the lid is
+        // closed when it would matter, so nobody would see it anyway.
+        setIcon(enabled: isEnabled)
 
         // The lid is no longer read on every tick — only syncWindow needs it, and
         // only while the window is up. That's one less ioreg process every 5 s.
@@ -430,10 +459,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func statusLine(enabled: Bool, lid: Bool?, st: Status?) -> String {
-        if !enabled { return "Puer is off" }
+    // nil means "nothing worth saying" — and then nothing is said.
+    //
+    // Only one of these states is news. The countdown is: it is the one fact
+    // nothing else on screen carries, and with the lid shut and an external
+    // display attached it is genuinely readable. "Lid open — staying awake" is
+    // not: the lid is plainly open, and "staying awake" is the ticked row read
+    // back. Nor is "Puer is off", which the ticked *Off* already says. A status
+    // line that mostly restates the control above it teaches people not to read
+    // it, so it only appears when it has something of its own.
+    func statusLine(enabled: Bool, lid: Bool?, st: Status?) -> String? {
+        guard enabled else { return nil }
         guard let lid = lid else { return "Status unavailable" }
-        if !lid { return "Lid open — staying awake" }
+        guard lid else { return nil }
         if let st = st, st.mode == "active" {
             if st.limit >= NEVER { return "Lid closed — staying awake" }
             let left = max(0, st.limit - st.closed)
@@ -577,7 +615,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func syncWindow() {
         guard let w = window, w.isVisible || !w.isReleasedWhenClosed else { return }
         guard statusLabel != nil else { return }
-        statusLabel.stringValue = statusLine(enabled: isEnabled, lid: lidClosed(), st: readStatus())
+        // NSStackView drops hidden views out of the layout, so on the quiet
+        // states the window closes up around the missing line instead of
+        // leaving a gap where it used to be.
+        let line = statusLine(enabled: isEnabled, lid: lidClosed(), st: readStatus())
+        statusLabel.stringValue = line ?? ""
+        statusLabel.isHidden = (line == nil)
         let cur = currentChoice()
         if let mi = limitPopup.menu?.items.first(where: { ($0.representedObject as? Int) == cur }) {
             limitPopup.select(mi)

@@ -25,6 +25,8 @@ if [ ! -f "$DIR/icon/AppIcon.icns" ] || [ "$DIR/icon/PuerIcon.swift" -nt "$DIR/i
   "$DIR/icon/make-icon.sh" "$DIR/icon/AppIcon.icns"
 fi
 cp "$DIR/icon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+# The same bowl serves as the menu-bar glyph, drawn as a template image.
+cp "$DIR/icon/tea.png" "$APP/Contents/Resources/tea.png"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
