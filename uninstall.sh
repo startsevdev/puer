@@ -22,7 +22,9 @@ launchctl bootout "gui/$UID_NUM" "$USER_HOME/Library/LaunchAgents/com.puer.app.p
 rm -f "$USER_HOME/Library/LaunchAgents/com.puer.app.plist"
 rm -rf "$USER_HOME/Applications/Puer.app"
 
-# Shared control files
+# Control files (this user) and status (root), plus the pre-0.2 shared layout
+rm -rf "$USER_HOME/Library/Application Support/Puer"
+rm -rf "/Library/Application Support/Puer"
 rm -f /Users/Shared/.puer-paused /Users/Shared/.puer-limit /Users/Shared/.puer-status
 
 # Restore normal sleep

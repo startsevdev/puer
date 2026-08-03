@@ -1,12 +1,27 @@
 import AppKit
 
-// Files shared with the daemon. The directory is overridable so a test can point
-// the app at a scratch copy instead of the live files — the same trick
+// The channel to the daemon, split by direction — see the header of
+// puer-daemon.sh for why. Commands live in this user's own home at mode 0700,
+// so a second account on the Mac cannot switch Puer off behind the owner's
+// back; status comes from a root-owned directory the app only ever reads.
+// Both are overridable so a test can point at scratch copies, the same trick
 // tests/test-daemon.sh plays on the daemon.
-let SHARED      = ProcessInfo.processInfo.environment["PUER_SHARED"] ?? "/Users/Shared"
-let STATUS_FILE = SHARED + "/.puer-status"
-let PAUSE_FLAG  = SHARED + "/.puer-paused"
-let LIMIT_FILE  = SHARED + "/.puer-limit"
+let CMD_DIR     = ProcessInfo.processInfo.environment["PUER_CMD_DIR"]
+                  ?? (NSHomeDirectory() + "/Library/Application Support/Puer")
+let STATUS_DIR  = ProcessInfo.processInfo.environment["PUER_STATUS_DIR"]
+                  ?? "/Library/Application Support/Puer"
+let STATUS_FILE = STATUS_DIR + "/status"
+let PAUSE_FLAG  = CMD_DIR + "/paused"
+let LIMIT_FILE  = CMD_DIR + "/limit"
+
+enum PuerError: LocalizedError {
+    case write(String)
+    var errorDescription: String? {
+        switch self {
+        case .write(let path): return "Puer could not write \(path)."
+        }
+    }
+}
 
 // "Never sleep" — a delay so large it's never reached in a session (~10 years).
 let NEVER = 315360000
@@ -635,7 +650,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Push current state into the window's controls. Cheap, and only does work
     // when the window actually exists and is on screen.
     func syncWindow() {
-        guard let w = window, w.isVisible || !w.isReleasedWhenClosed else { return }
+        // isReleasedWhenClosed is pinned to false at :589, so the old
+        // `|| !w.isReleasedWhenClosed` was a constant true: once the window had
+        // been opened even once, every 5 s tick ran the body and blocked the
+        // main thread on an ioreg process it never needed.
+        guard let w = window, w.isVisible else { return }
         guard statusLabel != nil else { return }
         // NSStackView drops hidden views out of the layout, so on the quiet
         // states the window closes up around the missing line instead of
@@ -672,13 +691,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Picking a delay turns Puer on as well as setting it: with one list, asking
     // for "2 hours" while off can only mean "start doing that".
     func choose(_ secs: Int) {
-        if secs == OFF {
-            FileManager.default.createFile(atPath: PAUSE_FLAG, contents: nil)
-        } else {
-            try? String(secs).write(toFile: LIMIT_FILE, atomically: true, encoding: .utf8)
-            try? FileManager.default.removeItem(atPath: PAUSE_FLAG)
+        do {
+            try ensureCmdDir()
+            if secs == OFF {
+                if !FileManager.default.fileExists(atPath: PAUSE_FLAG),
+                   !FileManager.default.createFile(atPath: PAUSE_FLAG, contents: nil) {
+                    throw PuerError.write(PAUSE_FLAG)
+                }
+            } else {
+                try String(secs).write(toFile: LIMIT_FILE, atomically: true, encoding: .utf8)
+                if FileManager.default.fileExists(atPath: PAUSE_FLAG) {
+                    try FileManager.default.removeItem(atPath: PAUSE_FLAG)
+                }
+            }
+        } catch {
+            reportFailure(error)
+            return
         }
         refresh()
+    }
+
+    // 0700: the daemon runs as root and will take orders from whatever is in
+    // here, so nobody else on the Mac gets to put anything in it.
+    func ensureCmdDir() throws {
+        try FileManager.default.createDirectory(
+            atPath: CMD_DIR, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes(
+            [.posixPermissions: 0o700], ofItemAtPath: CMD_DIR)
+    }
+
+    // Every write used to go through try?, so a setting that never reached the
+    // daemon looked exactly like one that took effect. Say so instead.
+    func reportFailure(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = "Puer could not save that setting"
+        alert.informativeText = error.localizedDescription
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "OK")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
     @objc func chooseAction(_ sender: NSMenuItem) {
