@@ -4,8 +4,9 @@
 #
 #   ./icon/make-icon.sh [output.icns]      (default: icon/AppIcon.icns)
 #
-# The artwork is code (PuerIcon.swift), so there is no binary to keep in step
-# with the design — change a number, re-run this, every size follows.
+# The background is code (PuerIcon.swift) and the glyph is icon/tea.png, drawn
+# in cream through its own silhouette. Replace tea.png, re-run this, and every
+# size in the iconset follows.
 
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -15,7 +16,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 swiftc -O "$DIR/PuerIcon.swift" -o "$WORK/render" -framework AppKit
 mkdir -p "$WORK/Puer.iconset"
-"$WORK/render" "$WORK/Puer.iconset" >/dev/null
+"$WORK/render" "$WORK/Puer.iconset" "$DIR/tea.png" >/dev/null
 iconutil -c icns "$WORK/Puer.iconset" -o "$OUT"
 
 # A PNG for the README, from the same source.

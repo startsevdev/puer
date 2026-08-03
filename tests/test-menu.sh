@@ -54,6 +54,9 @@ want   "Quit is offered"                    'Quit Puer'
 want   "Off is one of the choices"          'Off — sleep as usual'
 absent "no separate Keep awake switch"      'Keep awake'
 absent "no delay submenu to dig through"    'Sleep after lid closes'
+# Both grey, unclickable rows are gone: the menu is the choices and nothing else.
+absent "no status line above the choices"   'staying awake'
+absent "no caption above the choices"       'Sleep after closing the lid'
 
 # Exactly one row ticked — two would mean the switch/delay split is back.
 n="$(echo "$menu" | grep -c '^\[x\]')"

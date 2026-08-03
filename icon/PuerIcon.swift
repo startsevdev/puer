@@ -1,12 +1,12 @@
-// Draws Puer's app icon — a cream cup and saucer on Claude-orange.
+// Draws Puer's app icon — the tea bowl from tea.png, in cream, on Claude-orange.
 //
-// Vector, not a bitmap, and rendered fresh at every size the iconset needs, so
-// the 16 pt copy in a Finder list is as crisp as the 1024 pt one in About.
-// Nothing here is an SF Symbol: Apple's license allows symbols inside an app,
-// not as its icon, so the cup is our own path.
+// The background (squircle, gradient, shadow) is drawn here; the glyph comes
+// from tea.png and is recoloured, so only its silhouette is used and the artwork
+// can be swapped by dropping in a new PNG. Every size in the iconset is composed
+// separately rather than downscaled from one big image.
 //
 //   swiftc -O PuerIcon.swift -o /tmp/puericon -framework AppKit
-//   /tmp/puericon <output-dir>
+//   /tmp/puericon <output-dir> [glyph.png]
 
 import AppKit
 
@@ -20,9 +20,55 @@ let cream        = NSColor(srgbRed: 0.965, green: 0.953, blue: 0.925, alpha: 1) 
 // scaled at the end, so one set of numbers serves every size.
 let G: CGFloat = 1024
 
-// The cup sits left of centre: the handle sticks out to the right, and it is the
-// cup *plus* handle that has to look centred.
-let cupX: CGFloat = 462
+// The glyph, loaded once. Its own margins are trimmed to the ink, so the icon's
+// composition is decided here rather than by whatever whitespace the PNG shipped
+// with — swap in a differently-padded file and it still lands in the same place.
+let glyphPath = CommandLine.arguments.count > 2
+    ? CommandLine.arguments[2]
+    : (URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
+        .appendingPathComponent("tea.png").path)
+
+func loadGlyph() -> (image: CGImage, ink: CGRect)? {
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: glyphPath)),
+          let rep = NSBitmapImageRep(data: data),
+          let cg = rep.cgImage else { return nil }
+    var minX = rep.pixelsWide, maxX = 0, minY = rep.pixelsHigh, maxY = 0
+    for y in 0..<rep.pixelsHigh {
+        for x in 0..<rep.pixelsWide where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.04 {
+            minX = min(minX, x); maxX = max(maxX, x)
+            minY = min(minY, y); maxY = max(maxY, y)
+        }
+    }
+    guard maxX >= minX, maxY >= minY else { return nil }
+    // colorAt() counts rows from the top; CGImage drawing works bottom-up.
+    let ink = CGRect(x: CGFloat(minX), y: CGFloat(rep.pixelsHigh - 1 - maxY),
+                     width: CGFloat(maxX - minX + 1), height: CGFloat(maxY - minY + 1))
+    return (cg, ink)
+}
+
+let glyph = loadGlyph()
+
+// Paint the glyph's silhouette in one flat colour: draw it, then flood the layer
+// through its own alpha. The source art's colour is irrelevant — only its shape
+// is used, so a black PNG and a navy one give the same icon.
+func drawGlyph(_ ctx: CGContext, in box: CGRect, color: NSColor) {
+    guard let g = glyph else { return }
+    // Fit the ink box into `box` without distorting it, then work out where the
+    // whole image has to go for that ink to land there.
+    let scale = min(box.width / g.ink.width, box.height / g.ink.height)
+    let full = CGSize(width: CGFloat(g.image.width) * scale, height: CGFloat(g.image.height) * scale)
+    let origin = CGPoint(x: box.midX - (g.ink.midX * scale) + 0,
+                         y: box.midY - (g.ink.midY * scale) + 0)
+    ctx.saveGState()
+    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+    ctx.interpolationQuality = .high
+    ctx.draw(g.image, in: CGRect(origin: origin, size: full))
+    ctx.setBlendMode(.sourceIn)
+    ctx.setFillColor(color.cgColor)
+    ctx.fill(CGRect(origin: origin, size: full))
+    ctx.endTransparencyLayer()
+    ctx.restoreGState()
+}
 
 // The macOS icon shape is a superellipse, not a rounded rectangle — a circular
 // corner is visibly "fatter" beside the system's own icons. |x|^n + |y|^n = 1
@@ -38,29 +84,6 @@ func squircle(center: CGPoint, half: CGFloat, n: CGFloat = 5) -> NSBezierPath {
         let pt = CGPoint(x: center.x + x, y: center.y + y)
         i == 0 ? p.move(to: pt) : p.line(to: pt)
     }
-    p.close()
-    return p
-}
-
-// The cup: a tapered body with a rounded base, a stroked handle, and a saucer
-// it actually rests on (touching, not floating).
-func cupPath() -> NSBezierPath {
-    let cx = cupX
-    let topY: CGFloat = 630, botY: CGFloat = 396
-    let topHalf: CGFloat = 180, botHalf: CGFloat = 146
-    let r: CGFloat = 62            // base corner radius
-
-    let p = NSBezierPath()
-    p.move(to: CGPoint(x: cx - topHalf, y: topY))
-    p.line(to: CGPoint(x: cx + topHalf, y: topY))
-    p.line(to: CGPoint(x: cx + botHalf, y: botY + r))
-    p.curve(to: CGPoint(x: cx + botHalf - r, y: botY),
-            controlPoint1: CGPoint(x: cx + botHalf, y: botY + r * 0.45),
-            controlPoint2: CGPoint(x: cx + botHalf - r * 0.45, y: botY))
-    p.line(to: CGPoint(x: cx - botHalf + r, y: botY))
-    p.curve(to: CGPoint(x: cx - botHalf, y: botY + r),
-            controlPoint1: CGPoint(x: cx - botHalf + r * 0.45, y: botY),
-            controlPoint2: CGPoint(x: cx - botHalf, y: botY + r * 0.45))
     p.close()
     return p
 }
@@ -98,49 +121,14 @@ func drawIcon(size: CGFloat) -> NSBitmapImageRep {
         .draw(in: NSRect(x: 0, y: 0, width: G, height: G), angle: -90)
     ctx.restoreGState()
 
-    // Centre the *art*, not the geometry: the saucer's own midpoint is at cupX,
-    // and cup + steam together sit high in the square. Nudge the whole
-    // composition right and down so the optical margins match on all four sides.
-    ctx.saveGState()
-    ctx.translateBy(x: 33, y: -78)
+    // The glyph covers ~52% of the canvas — the proportion Apple's own icons use
+    // for a single centred symbol. Nudged up a touch: the bowl is bottom-heavy,
+    // so geometric centring reads as sitting low.
+    drawGlyph(ctx, in: CGRect(x: 0, y: 0, width: G, height: G)
+                        .insetBy(dx: G * 0.24, dy: G * 0.24)
+                        .offsetBy(dx: 0, dy: G * 0.015),
+              color: cream)
 
-    // Steam. Skipped below 64 px, where three hairlines turn into a smudge and
-    // the cup reads better on its own.
-    if size >= 64 {
-        cream.withAlphaComponent(0.62).setStroke()
-        for (x, phase) in [(cupX - 92, CGFloat(1)), (cupX, -1), (cupX + 92, 1)] {
-            let s = NSBezierPath()
-            s.lineWidth = 26
-            s.lineCapStyle = .round
-            s.move(to: CGPoint(x: x, y: 688))
-            s.curve(to: CGPoint(x: x, y: 848),
-                    controlPoint1: CGPoint(x: x + 46 * phase, y: 738),
-                    controlPoint2: CGPoint(x: x - 46 * phase, y: 798))
-            s.stroke()
-        }
-    }
-
-    cream.setFill()
-    cream.setStroke()
-
-    // Handle first, so where it meets the body there is no seam. The arc sweeps
-    // well past vertical (±128°) so both ends finish *inside* the cup wall — a
-    // narrower sweep leaves the handle floating beside the cup.
-    let handle = NSBezierPath()
-    handle.appendArc(withCenter: CGPoint(x: cupX + 172, y: 548), radius: 70,
-                     startAngle: -112, endAngle: 112)
-    handle.lineWidth = 38
-    handle.lineCapStyle = .round
-    handle.stroke()
-
-    cupPath().fill()
-
-    // Saucer — the cup's base sits exactly on its top edge.
-    let saucer = NSBezierPath(roundedRect: NSRect(x: cupX - 268, y: 334, width: 536, height: 56),
-                              xRadius: 28, yRadius: 28)
-    saucer.fill()
-
-    ctx.restoreGState()
     NSGraphicsContext.restoreGraphicsState()
     return rep
 }

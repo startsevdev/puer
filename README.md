@@ -27,7 +27,7 @@ Made for the people who leave an AI agent running and just want to *trust* it'll
 
 - **Lid open** → your Mac never sleeps. The display still dims like always.
 - **Lid closed** → it keeps working, then sleeps after a delay you choose.
-- **Done for the day?** → flip one switch and everything goes back to normal.
+- **Done for the day?** → pick **Off** and everything goes back to normal.
 
 That's it. No sessions to start, no timers to babysit.
 
@@ -39,7 +39,7 @@ Click the cup and answer one question — *how long should the Mac keep going af
 - **15 minutes … 12 hours** — close the lid, walk away, and your Mac winds down on its own.
 - **Never sleep** — stay up with the lid shut until you say otherwise.
 
-One list, one tick. There's no separate on/off switch to contradict the timer — picking a delay turns Puer on, picking *Off* turns it off. The same list is in the app window, for when the menu bar is too crowded to fit the cup.
+One list, one tick, and nothing else in the menu — no status line, no caption, no switch to contradict the timer. Picking a delay turns Puer on; picking *Off* turns it off. The same list is in the app window, which also shows the live status and the countdown when the lid is shut.
 
 ## Why Puer
 
@@ -85,13 +85,13 @@ Puer is two small pieces:
 | `puer-daemon.sh` | the background service |
 | `com.puer.daemon.plist` | `launchd` definition (runs as root) |
 | `menubar/main.swift` | the menu bar app |
-| `icon/PuerIcon.swift` | the app icon, drawn in code |
+| `icon/PuerIcon.swift`, `icon/tea.png` | the app icon: background in code, bowl from the PNG |
 | `install.sh` / `uninstall.sh` | set up / remove the service |
 | `build-menubar.sh` | compile and install the app (renders the icon too) |
 | `tests/test-daemon.sh` | drives the daemon through its states with stubbed `pmset`/`ioreg` |
 | `tests/test-menu.sh` | asserts the menu shows one choice, correctly ticked |
 
-The app icon is a program, not a bitmap: `./icon/make-icon.sh` re-renders every size from `icon/PuerIcon.swift`.
+The app icon is generated, not a checked-in image: `./icon/make-icon.sh` composes `icon/tea.png` in cream over a Claude-orange squircle and writes every size in the iconset. Drop in a different `tea.png` and re-run it.
 
 Default sleep delay lives in `puer-daemon.sh` (`DEFAULT_LIMIT`), or just pick it from the menu.
 

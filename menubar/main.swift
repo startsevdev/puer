@@ -399,15 +399,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func refresh() {
-        let enabled = isEnabled
-        let lid = lidClosed()
-        let st = readStatus()
-
         // Just the tea cup — filled when on, outline when off. No countdown:
         // the lid is closed when it would matter, so nobody would see it anyway.
-        setIcon(symbol: enabled ? "cup.and.saucer.fill" : "cup.and.saucer")
+        setIcon(symbol: isEnabled ? "cup.and.saucer.fill" : "cup.and.saucer")
 
-        rebuildMenu(enabled: enabled, lid: lid, st: st)
+        // The lid is no longer read on every tick — only syncWindow needs it, and
+        // only while the window is up. That's one less ioreg process every 5 s.
+
+        rebuildMenu()
         syncWindow()
         watchPlacement()
     }
@@ -448,23 +447,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return "\(secs / 60)m"
     }
 
-    func rebuildMenu(enabled: Bool, lid: Bool?, st: Status?) {
+    // The menu is nothing but the choices.
+    //
+    // No status line and no caption above the list: both were grey, unclickable
+    // rows that pushed the actual controls down and said what the ticked row and
+    // the icon already say. The live status still has a home — the window, where
+    // there is room to read it. (Status text belongs in the window that was built
+    // for exactly this; a menu you open for one click doesn't need a preamble.)
+    func rebuildMenu() {
         menu.removeAllItems()
-
-        let header = NSMenuItem(title: statusLine(enabled: enabled, lid: lid, st: st),
-                                action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        menu.addItem(.separator())
 
         // The whole of Puer's settings: one question, and its answers in a flat
         // list. Flat, not a submenu — with the on/off switch folded in there is
         // only one thing to set, and burying it a level down would mean two
         // clicks to change the single decision the app exists to make.
-        let caption = NSMenuItem(title: "Sleep after closing the lid", action: nil, keyEquivalent: "")
-        caption.isEnabled = false
-        menu.addItem(caption)
-
         let cur = currentChoice()
         for opt in options {
             let mi = NSMenuItem(title: opt.label, action: #selector(chooseAction(_:)), keyEquivalent: "")
@@ -472,9 +468,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             mi.representedObject = opt.secs
             mi.state = (opt.secs == cur) ? .on : .off
             mi.image = menuSymbol(opt.symbol)
-            // Indent under the caption, so the list reads as answers to it
-            // rather than as more top-level commands.
-            mi.indentationLevel = 1
             menu.addItem(mi)
         }
 
@@ -641,7 +634,7 @@ let app = NSApplication.shared
 // lines. Used by tests/test-menu.sh.
 if CommandLine.arguments.contains("--dump-menu") {
     let probe = AppDelegate()
-    probe.rebuildMenu(enabled: probe.isEnabled, lid: nil, st: probe.readStatus())
+    probe.rebuildMenu()
     for item in probe.menu.items {
         if item.isSeparatorItem { print("---"); continue }
         print("\(item.state == .on ? "[x]" : "[ ]") \(item.title)")
