@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/icon.png" alt="Puer" width="128">
+</p>
+
 <h1 align="center">Puer</h1>
 
 <p align="center">
@@ -27,14 +31,15 @@ Made for the people who leave an AI agent running and just want to *trust* it'll
 
 That's it. No sessions to start, no timers to babysit.
 
-## One switch. One setting.
+## One setting. That's the whole app.
 
-Everything lives in the menu bar:
+Click the cup and answer one question — *how long should the Mac keep going after I close the lid?*
 
-- **Keep awake** — the only toggle you'll touch. On means stay awake; off means sleep like stock macOS.
-- **Sleep after lid closes** — pick your window: 15 minutes to 12 hours, or **Never** to stay awake even with the lid shut. Close the lid, walk away, and your Mac winds down on its own.
+- **Off — sleep as usual** — Puer stands down and macOS behaves exactly as it did before you installed it.
+- **15 minutes … 12 hours** — close the lid, walk away, and your Mac winds down on its own.
+- **Never sleep** — stay up with the lid shut until you say otherwise.
 
-A glance at the icon tells you the rest — open and awake, or closed with a live countdown to sleep.
+One list, one tick. There's no separate on/off switch to contradict the timer — picking a delay turns Puer on, picking *Off* turns it off. The same list is in the app window, for when the menu bar is too crowded to fit the cup.
 
 ## Why Puer
 
@@ -73,15 +78,20 @@ Your Mac goes right back to its normal sleep behavior.
 Puer is two small pieces:
 
 - **A background service** (`launchd` daemon) that watches the lid state via `ioreg AppleClamshellState` and toggles the system `pmset disablesleep` flag accordingly. While the lid is open — or closed for less than your chosen limit — sleep is held off. When the limit is reached, it releases the flag and sleeps. `disablesleep` is the one mechanism that holds off lid-close sleep even on battery, which is why everything is built around it.
-- **A menu bar app** (Swift / AppKit, `LSUIElement`) that shows status and talks to the service through small flag files in `/Users/Shared`.
+- **A menu bar app** (Swift / AppKit) that shows status and talks to the service through small flag files in `/Users/Shared`. It keeps a Dock icon on purpose: when the menu bar is full macOS has nowhere to put the cup, and a menu-bar-only app would then be unreachable — the window is always there.
 
 | File | Purpose |
 |---|---|
 | `puer-daemon.sh` | the background service |
 | `com.puer.daemon.plist` | `launchd` definition (runs as root) |
 | `menubar/main.swift` | the menu bar app |
+| `icon/PuerIcon.swift` | the app icon, drawn in code |
 | `install.sh` / `uninstall.sh` | set up / remove the service |
-| `build-menubar.sh` | compile and install the app |
+| `build-menubar.sh` | compile and install the app (renders the icon too) |
+| `tests/test-daemon.sh` | drives the daemon through its states with stubbed `pmset`/`ioreg` |
+| `tests/test-menu.sh` | asserts the menu shows one choice, correctly ticked |
+
+The app icon is a program, not a bitmap: `./icon/make-icon.sh` re-renders every size from `icon/PuerIcon.swift`.
 
 Default sleep delay lives in `puer-daemon.sh` (`DEFAULT_LIMIT`), or just pick it from the menu.
 

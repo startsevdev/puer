@@ -18,6 +18,14 @@ echo "==> Compiling app..."
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O "$DIR/menubar/main.swift" -o "$BIN" -framework AppKit
 
+# The icon is drawn from source (icon/PuerIcon.swift), so it is regenerated only
+# when that source is newer than the .icns we already have.
+if [ ! -f "$DIR/icon/AppIcon.icns" ] || [ "$DIR/icon/PuerIcon.swift" -nt "$DIR/icon/AppIcon.icns" ]; then
+  echo "==> Rendering app icon..."
+  "$DIR/icon/make-icon.sh" "$DIR/icon/AppIcon.icns"
+fi
+cp "$DIR/icon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -30,6 +38,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>Puer</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleIconName</key><string>AppIcon</string>
   <!-- Deliberately NOT an LSUIElement. Puer needs a Dock icon so its window is
        always reachable: when the menu bar is full macOS has no slot for the cup
        and hides it, and a menu-bar-only app would then be unreachable. -->
@@ -56,6 +66,10 @@ cat > "$AGENT" <<AGENT
 </dict>
 </plist>
 AGENT
+
+# Bump the bundle's date so Launch Services notices the new icon; without this
+# the Dock can keep showing the old (or generic) one from its cache.
+touch "$APP"
 
 echo "==> Restarting app..."
 launchctl bootout "gui/$(id -u)" "$AGENT" 2>/dev/null || true

@@ -1,12 +1,17 @@
 import AppKit
 
-// Files shared with the daemon
-let STATUS_FILE = "/Users/Shared/.puer-status"
-let PAUSE_FLAG  = "/Users/Shared/.puer-paused"
-let LIMIT_FILE  = "/Users/Shared/.puer-limit"
+// Files shared with the daemon. The directory is overridable so a test can point
+// the app at a scratch copy instead of the live files — the same trick
+// tests/test-daemon.sh plays on the daemon.
+let SHARED      = ProcessInfo.processInfo.environment["PUER_SHARED"] ?? "/Users/Shared"
+let STATUS_FILE = SHARED + "/.puer-status"
+let PAUSE_FLAG  = SHARED + "/.puer-paused"
+let LIMIT_FILE  = SHARED + "/.puer-limit"
 
 // "Never sleep" — a delay so large it's never reached in a session (~10 years).
 let NEVER = 315360000
+// The one non-delay choice: Puer off, macOS sleeps the way it always did.
+let OFF = -1
 
 struct Status {
     var state: String   // open | closed
@@ -38,21 +43,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // The window and its controls. Built lazily the first time it's shown.
     var window: NSWindow?
     var statusLabel: NSTextField!
-    var awakeCheckbox: NSButton!
     var limitPopup: NSPopUpButton!
     var noteLabel: NSTextField!
 
-    let presets: [(String, Int)] = [
-        ("15 minutes", 900),
-        ("30 minutes", 1800),
-        ("1 hour", 3600),
-        ("2 hours", 7200),
-        ("3 hours", 10800),
-        ("4 hours", 14400),
-        ("8 hours", 28800),
-        ("12 hours", 43200),
-        ("Never sleep", NEVER),
+    // One question, one list of answers: "how long after I close the lid should
+    // the Mac stay up?" — and "not at all" is the first answer, not a separate
+    // switch. The old menu asked it twice: a "Keep awake" checkbox *and* a delay,
+    // so "off" and "15 minutes" were two controls saying different things about
+    // the same lid, and nothing on screen said which one won.
+    let options: [(label: String, secs: Int, symbol: String)] = [
+        ("Off — sleep as usual", OFF, "moon.zzz"),
+        ("15 minutes", 900, "clock"),
+        ("30 minutes", 1800, "clock"),
+        ("1 hour", 3600, "clock"),
+        ("2 hours", 7200, "clock"),
+        ("3 hours", 10800, "clock"),
+        ("4 hours", 14400, "clock"),
+        ("8 hours", 28800, "clock"),
+        ("12 hours", 43200, "clock"),
+        ("Never sleep", NEVER, "infinity"),
     ]
+
+    // What is selected right now — Off, or the current delay.
+    func currentChoice() -> Int { isEnabled ? currentLimit() : OFF }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         installStatusItem("install")
@@ -419,7 +432,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func statusLine(enabled: Bool, lid: Bool?, st: Status?) -> String {
-        if !enabled { return "Off — normal sleep" }
+        if !enabled { return "Puer is off" }
         guard let lid = lid else { return "Status unavailable" }
         if !lid { return "Lid open — staying awake" }
         if let st = st, st.mode == "active" {
@@ -444,38 +457,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(header)
         menu.addItem(.separator())
 
-        // The toggle
-        let toggle = NSMenuItem(title: "Keep awake", action: #selector(toggleEnabled), keyEquivalent: "")
-        toggle.target = self
-        toggle.state = enabled ? .on : .off
-        menu.addItem(toggle)
+        // The whole of Puer's settings: one question, and its answers in a flat
+        // list. Flat, not a submenu — with the on/off switch folded in there is
+        // only one thing to set, and burying it a level down would mean two
+        // clicks to change the single decision the app exists to make.
+        let caption = NSMenuItem(title: "Sleep after closing the lid", action: nil, keyEquivalent: "")
+        caption.isEnabled = false
+        menu.addItem(caption)
 
-        // The one setting
-        let setting = NSMenuItem(title: "Sleep after lid closes", action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        let cur = currentLimit()
-        for (label, secs) in presets {
-            let mi = NSMenuItem(title: label, action: #selector(setLimitAction(_:)), keyEquivalent: "")
+        let cur = currentChoice()
+        for opt in options {
+            let mi = NSMenuItem(title: opt.label, action: #selector(chooseAction(_:)), keyEquivalent: "")
             mi.target = self
-            mi.representedObject = secs
-            if secs == cur { mi.state = .on }
-            sub.addItem(mi)
+            mi.representedObject = opt.secs
+            mi.state = (opt.secs == cur) ? .on : .off
+            mi.image = menuSymbol(opt.symbol)
+            // Indent under the caption, so the list reads as answers to it
+            // rather than as more top-level commands.
+            mi.indentationLevel = 1
+            menu.addItem(mi)
         }
-        setting.submenu = sub
-        menu.addItem(setting)
 
         menu.addItem(.separator())
 
         let openWindow = NSMenuItem(title: "Open Puer Window…", action: #selector(openWindowAction),
                                     keyEquivalent: "")
         openWindow.target = self
+        openWindow.image = menuSymbol("macwindow")
         menu.addItem(openWindow)
 
         menu.addItem(.separator())
 
         let quit = NSMenuItem(title: "Quit Puer", action: #selector(quitAction), keyEquivalent: "q")
         quit.target = self
+        quit.image = menuSymbol("power")
         menu.addItem(quit)
+    }
+
+    // A menu-item glyph at the size AppKit expects. Template, so it follows the
+    // menu's own colour — including the inverted look while the row is
+    // highlighted, which a coloured image would get wrong.
+    func menuSymbol(_ name: String) -> NSImage? {
+        guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return nil }
+        img.isTemplate = true
+        img.size = NSSize(width: 15, height: 15)
+        return img
     }
 
     // ── window ────────────────────────────────────────────────────
@@ -498,14 +524,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusLabel = NSTextField(labelWithString: "")
         statusLabel.font = .systemFont(ofSize: 15, weight: .medium)
 
-        awakeCheckbox = NSButton(checkboxWithTitle: "Keep awake", target: self,
-                                 action: #selector(toggleFromWindow))
-
-        let limitCaption = NSTextField(labelWithString: "Sleep after lid closes")
+        let limitCaption = NSTextField(labelWithString: "Sleep after closing the lid")
         limitCaption.textColor = .secondaryLabelColor
 
+        // The same single list as the menu — including Off. The window used to
+        // carry a "Keep awake" checkbox as well; two controls for one decision
+        // is exactly the confusion this drops.
         limitPopup = NSPopUpButton(frame: .zero, pullsDown: false)
-        for (label, _) in presets { limitPopup.addItem(withTitle: label) }
+        for opt in options {
+            let mi = NSMenuItem(title: opt.label, action: nil, keyEquivalent: "")
+            mi.representedObject = opt.secs
+            mi.image = menuSymbol(opt.symbol)
+            limitPopup.menu?.addItem(mi)
+            // Off is a different kind of answer from the delays; a rule after it
+            // says so without a word of explanation.
+            if opt.secs == OFF { limitPopup.menu?.addItem(.separator()) }
+        }
         limitPopup.target = self
         limitPopup.action = #selector(limitChangedInWindow)
 
@@ -516,7 +550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let quit = NSButton(title: "Quit Puer", target: self, action: #selector(quitAction))
         quit.bezelStyle = .rounded
 
-        let stack = NSStackView(views: [statusLabel, awakeCheckbox, limitCaption,
+        let stack = NSStackView(views: [statusLabel, limitCaption,
                                         limitPopup, noteLabel, quit])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -550,12 +584,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func syncWindow() {
         guard let w = window, w.isVisible || !w.isReleasedWhenClosed else { return }
         guard statusLabel != nil else { return }
-        let enabled = isEnabled
-        statusLabel.stringValue = statusLine(enabled: enabled, lid: lidClosed(), st: readStatus())
-        awakeCheckbox.state = enabled ? .on : .off
-        let cur = currentLimit()
-        if let idx = presets.firstIndex(where: { $0.1 == cur }) {
-            limitPopup.selectItem(at: idx)
+        statusLabel.stringValue = statusLine(enabled: isEnabled, lid: lidClosed(), st: readStatus())
+        let cur = currentChoice()
+        if let mi = limitPopup.menu?.items.first(where: { ($0.representedObject as? Int) == cur }) {
+            limitPopup.select(mi)
         }
         noteLabel.stringValue = itemIsVisible()
             ? ""
@@ -563,16 +595,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             + "slot for it. Puer still works; use this window, or make room in the bar."
     }
 
-    @objc func toggleFromWindow() {
-        toggleEnabled()
-        syncWindow()
-    }
-
     @objc func limitChangedInWindow() {
-        let idx = limitPopup.indexOfSelectedItem
-        guard presets.indices.contains(idx) else { return }
-        try? String(presets[idx].1).write(toFile: LIMIT_FILE, atomically: true, encoding: .utf8)
-        refresh()
+        guard let secs = limitPopup.selectedItem?.representedObject as? Int else { return }
+        choose(secs)
     }
 
     // Clicking the Dock icon with no window open should bring it back.
@@ -586,20 +611,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // ── actions ───────────────────────────────────────────────────
 
-    @objc func toggleEnabled() {
-        if isEnabled {
-            FileManager.default.createFile(atPath: PAUSE_FLAG, contents: nil)   // turn OFF
+    // Picking a delay turns Puer on as well as setting it: with one list, asking
+    // for "2 hours" while off can only mean "start doing that".
+    func choose(_ secs: Int) {
+        if secs == OFF {
+            FileManager.default.createFile(atPath: PAUSE_FLAG, contents: nil)
         } else {
-            try? FileManager.default.removeItem(atPath: PAUSE_FLAG)             // turn ON
+            try? String(secs).write(toFile: LIMIT_FILE, atomically: true, encoding: .utf8)
+            try? FileManager.default.removeItem(atPath: PAUSE_FLAG)
         }
         refresh()
     }
 
-    @objc func setLimitAction(_ sender: NSMenuItem) {
-        if let secs = sender.representedObject as? Int {
-            try? String(secs).write(toFile: LIMIT_FILE, atomically: true, encoding: .utf8)
-        }
-        refresh()
+    @objc func chooseAction(_ sender: NSMenuItem) {
+        guard let secs = sender.representedObject as? Int else { return }
+        choose(secs)
     }
 
     @objc func openWindowAction() { showWindow() }
@@ -608,6 +634,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 let app = NSApplication.shared
+
+// `Puer --dump-menu` prints the menu it would show, and exits. The menu is the
+// entire interface, so being able to assert on it — which row is ticked for a
+// given state, what the rows even are — without a screenshot is worth the eight
+// lines. Used by tests/test-menu.sh.
+if CommandLine.arguments.contains("--dump-menu") {
+    let probe = AppDelegate()
+    probe.rebuildMenu(enabled: probe.isEnabled, lid: nil, st: probe.readStatus())
+    for item in probe.menu.items {
+        if item.isSeparatorItem { print("---"); continue }
+        print("\(item.state == .on ? "[x]" : "[ ]") \(item.title)")
+    }
+    exit(0)
+}
 
 // A regular app, not a menu-bar-only accessory: that puts Puer in the Dock, so
 // there is always a way to open its window and reach the controls even when the
