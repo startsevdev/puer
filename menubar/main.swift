@@ -405,8 +405,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return nil
         }
         NSLog("puer[icon]: menu-bar glyph from \(path)")
-        let h: CGFloat = 15   // the art runs edge to edge, so it needs less than a padded SF Symbol
-        img.size = NSSize(width: (h * img.size.width / img.size.height).rounded(), height: h)
+        // Fit inside a box rather than pinning the height: the bowl is a wide,
+        // short shape, and sizing it by height alone makes it run far wider than
+        // its neighbours in the bar. The art has no padding of its own, so the
+        // box is a little under what a padded SF Symbol would use.
+        let box = NSSize(width: 20, height: 14)
+        let k = min(box.width / img.size.width, box.height / img.size.height)
+        img.size = NSSize(width: (img.size.width * k).rounded(), height: (img.size.height * k).rounded())
         img.isTemplate = true
         return img
     }()

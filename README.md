@@ -91,7 +91,7 @@ Puer is two small pieces:
 | `tests/test-daemon.sh` | drives the daemon through its states with stubbed `pmset`/`ioreg` |
 | `tests/test-menu.sh` | asserts the menu shows one choice, correctly ticked |
 
-The app icon is generated, not a checked-in image: `./icon/make-icon.sh` composes `icon/tea.png` in cream over a Claude-orange squircle and writes every size in the iconset. Drop in a different `tea.png` and re-run it.
+The app icon is generated, not a checked-in image: `./icon/make-icon.sh` composes `icon/tea.png` in cream over a Claude-orange squircle and writes every size in the iconset. The same PNG is the menu-bar glyph. Drop in a different `tea.png` and re-run it — `icon/tea-outline.png` (as drawn, with steam) and `icon/tea-filled.png` sit beside it as the untouched originals.
 
 Default sleep delay lives in `puer-daemon.sh` (`DEFAULT_LIMIT`), or just pick it from the menu.
 
