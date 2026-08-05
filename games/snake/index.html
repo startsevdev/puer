@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#D9DED6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0A0F12" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Змейка для телефона: перо плоттера по листу миллиметровки. Один файл, без зависимостей.">
+<title>Змейка · Плоттер</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+
+:root {
+  color-scheme: light dark;
+
+  --desk:       #D9DED6;
+  --paper:      #EDEFE9;
+  --card:       #F7F8F3;
+  --frame:      #9EAAA2;
+  --hair:       rgba(30, 62, 74, .22);
+  --grid-fine:  rgba(30, 62, 74, .085);
+  --grid-bold:  rgba(30, 62, 74, .17);
+  --ink:        #14313D;
+  --ink-halo:   rgba(20, 49, 61, .12);
+  --muted:      #5E7079;
+  --target:     #C4402B;
+  --stamp:      rgba(196, 64, 43, .30);
+  --key:        #F2F4EE;
+  --key-edge:   rgba(30, 62, 74, .28);
+  --lift:       0 1px 0 rgba(255,255,255,.7), 0 22px 38px -26px rgba(20,49,61,.6);
+
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", "Roboto Mono", "DejaVu Sans Mono", monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --pad: clamp(10px, 2.4vmin, 16px);
+  --gap: clamp(10px, 2.2vmin, 18px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --desk:      #0A0F12;
+    --paper:     #0F181D;
+    --card:      #131F25;
+    --frame:     #2A3B43;
+    --hair:      rgba(146, 197, 206, .20);
+    --grid-fine: rgba(146, 197, 206, .075);
+    --grid-bold: rgba(146, 197, 206, .15);
+    --ink:       #E2EDE8;
+    --ink-halo:  rgba(226, 237, 232, .10);
+    --muted:     #7B929A;
+    --target:    #FF6142;
+    --stamp:     rgba(255, 97, 66, .26);
+    --key:       #16232A;
+    --key-edge:  rgba(146, 197, 206, .24);
+    --lift:      0 1px 0 rgba(255,255,255,.04), 0 22px 38px -26px rgba(0,0,0,.9);
+  }
+}
+
+/* The viewer's own toggle wins over the OS preference, in both directions. */
+:root[data-theme="dark"] {
+  --desk: #0A0F12; --paper: #0F181D; --card: #131F25; --frame: #2A3B43;
+  --hair: rgba(146,197,206,.20); --grid-fine: rgba(146,197,206,.075); --grid-bold: rgba(146,197,206,.15);
+  --ink: #E2EDE8; --ink-halo: rgba(226,237,232,.10); --muted: #7B929A;
+  --target: #FF6142; --stamp: rgba(255,97,66,.26);
+  --key: #16232A; --key-edge: rgba(146,197,206,.24);
+  --lift: 0 1px 0 rgba(255,255,255,.04), 0 22px 38px -26px rgba(0,0,0,.9);
+}
+:root[data-theme="light"] {
+  --desk: #D9DED6; --paper: #EDEFE9; --card: #F7F8F3; --frame: #9EAAA2;
+  --hair: rgba(30,62,74,.22); --grid-fine: rgba(30,62,74,.085); --grid-bold: rgba(30,62,74,.17);
+  --ink: #14313D; --ink-halo: rgba(20,49,61,.12); --muted: #5E7079;
+  --target: #C4402B; --stamp: rgba(196,64,43,.30);
+  --key: #F2F4EE; --key-edge: rgba(30,62,74,.28);
+  --lift: 0 1px 0 rgba(255,255,255,.7), 0 22px 38px -26px rgba(20,49,61,.6);
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--desk);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  -webkit-font-smoothing: antialiased;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  padding:
+    calc(var(--pad) + env(safe-area-inset-top, 0px))
+    calc(var(--pad) + env(safe-area-inset-right, 0px))
+    calc(var(--pad) + env(safe-area-inset-bottom, 0px))
+    calc(var(--pad) + env(safe-area-inset-left, 0px));
+  max-width: 560px;
+  margin-inline: auto;
+  width: 100%;
+}
+
+/* ---- Title block: the header of a technical drawing ---- */
+
+.block { flex: none; }
+
+.block__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.block__row--meta {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--hair);
+  justify-content: flex-start;
+  gap: clamp(12px, 4vw, 26px);
+}
+
+.mark { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+
+.mark__name {
+  font-size: clamp(15px, 4.6vw, 20px);
+  font-weight: 700;
+  letter-spacing: .34em;
+  text-indent: .34em;
+  line-height: 1;
+}
+
+.mark__sub {
+  font-size: 10px;
+  letter-spacing: .12em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.readouts { display: flex; gap: clamp(12px, 4vw, 22px); flex: none; }
+
+.readout { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+
+.readout__k {
+  font-size: 9px;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.readout__v {
+  font-size: clamp(19px, 6vw, 26px);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transition: transform .18s ease-out;
+}
+
+.readout__v.is-hit { transform: translateY(-3px) scale(1.06); }
+
+.field-label {
+  font-size: 10px;
+  letter-spacing: .1em;
+  color: var(--muted);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.field-label b {
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  margin-left: .5em;
+}
+
+/* ---- The sheet ---- */
+
+.plot {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+
+.sheet {
+  position: relative;
+  background: var(--paper);
+  border: 1px solid var(--frame);
+  box-shadow: var(--lift);
+  touch-action: none;
+  padding: clamp(7px, 1.8vmin, 12px);
+}
+
+/* Percentage sizing on purpose: a canvas is a replaced element, so `auto`
+   width would resolve to its backing-store size and feed back into layout. */
+.sheet canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Registration ticks, one per corner */
+.tick {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border: 0 solid var(--frame);
+  opacity: .85;
+  pointer-events: none;
+}
+.tick--tl { top: 4px;    left: 4px;    border-top-width: 1px; border-left-width: 1px; }
+.tick--tr { top: 4px;    right: 4px;   border-top-width: 1px; border-right-width: 1px; }
+.tick--bl { bottom: 4px; left: 4px;    border-bottom-width: 1px; border-left-width: 1px; }
+.tick--br { bottom: 4px; right: 4px;   border-bottom-width: 1px; border-right-width: 1px; }
+
+/* ---- Card overlay ---- */
+
+.card {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 22px;
+  text-align: center;
+  background: var(--paper);
+  background: color-mix(in srgb, var(--paper) 86%, transparent);
+  backdrop-filter: blur(2px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .22s ease, visibility .22s;
+}
+
+.card.is-open { opacity: 1; visibility: visible; }
+.card[hidden] { display: none; }
+
+.card__title {
+  font-family: var(--font-sans);
+  font-size: clamp(26px, 8.5vw, 40px);
+  font-weight: 800;
+  letter-spacing: -.02em;
+  line-height: .98;
+  margin: 0;
+  text-wrap: balance;
+}
+
+.card__line {
+  font-size: 11px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0;
+  max-width: 26ch;
+  text-wrap: balance;
+}
+
+.card__score {
+  font-size: clamp(38px, 13vw, 58px);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--target);
+}
+
+/* ---- Keys ---- */
+
+button {
+  font: inherit;
+  color: inherit;
+  background: var(--key);
+  border: 1px solid var(--key-edge);
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .07s ease, background-color .12s ease, color .12s ease;
+}
+
+button:active { transform: translateY(1px); background: var(--ink); color: var(--paper); border-color: var(--ink); }
+button:focus-visible { outline: 2px solid var(--target); outline-offset: 2px; }
+
+.btn-primary {
+  padding: 13px 26px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .2em;
+  text-indent: .2em;
+  text-transform: uppercase;
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+
+.btn-primary:active { background: var(--target); border-color: var(--target); color: #fff; }
+
+.controls {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  touch-action: none;
+}
+
+.pad {
+  display: grid;
+  grid-template-columns: repeat(3, clamp(56px, 17vw, 70px));
+  grid-template-rows: repeat(3, clamp(46px, 13vw, 58px));
+  gap: 7px;
+}
+
+.pad button {
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.pad button:active { color: var(--paper); }
+.pad__up    { grid-area: 1 / 2; }
+.pad__left  { grid-area: 2 / 1; }
+/* The middle key is not a direction, so it doesn't dress like one. */
+.pad__mid {
+  grid-area: 2 / 2;
+  font-size: 10px;
+  letter-spacing: .08em;
+  font-weight: 700;
+  color: var(--ink);
+  background: transparent;
+  border-style: dashed;
+}
+.pad__right { grid-area: 2 / 3; }
+.pad__down  { grid-area: 3 / 2; }
+
+.hint {
+  font-size: 10px;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-align: center;
+  margin: 0;
+}
+
+/* Landscape phones: sheet left, keys right */
+@media (orientation: landscape) and (max-height: 560px) {
+  .app { max-width: none; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; column-gap: clamp(14px, 3vw, 28px); }
+  .block { grid-column: 1 / -1; }
+  .plot { grid-column: 1; }
+  .controls { grid-column: 2; align-self: center; }
+  .hint { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <header class="block">
+    <div class="block__row">
+      <div class="mark">
+        <span class="mark__name">ЗМЕЙКА</span>
+        <span class="mark__sub">перо по листу</span>
+      </div>
+      <div class="readouts">
+        <div class="readout">
+          <span class="readout__k">счёт</span>
+          <span class="readout__v" id="score">000</span>
+        </div>
+        <div class="readout">
+          <span class="readout__k">рекорд</span>
+          <span class="readout__v" id="best">000</span>
+        </div>
+      </div>
+    </div>
+    <div class="block__row block__row--meta">
+      <span class="field-label">лист <b>17×17</b></span>
+      <span class="field-label">темп <b id="tempo">×1.0</b></span>
+      <span class="field-label">длина <b id="length">03</b></span>
+    </div>
+  </header>
+
+  <main class="plot" id="plot">
+    <div class="sheet" id="sheet">
+      <span class="tick tick--tl"></span>
+      <span class="tick tick--tr"></span>
+      <span class="tick tick--bl"></span>
+      <span class="tick tick--br"></span>
+      <canvas id="canvas" aria-label="Поле змейки"></canvas>
+      <div class="card" id="card">
+        <h1 class="card__title" id="cardTitle">Змейка</h1>
+        <p class="card__score" id="cardScore" hidden>000</p>
+        <p class="card__line" id="cardLine">Веди перо по листу. В стену и в себя — нельзя.</p>
+        <button class="btn-primary" id="cardBtn" type="button">Начать</button>
+      </div>
+    </div>
+  </main>
+
+  <footer class="controls">
+    <div class="pad">
+      <button class="pad__up"    type="button" data-dir="up"    aria-label="Вверх">▲</button>
+      <button class="pad__left"  type="button" data-dir="left"  aria-label="Влево">◀</button>
+      <button class="pad__mid"   type="button" id="midBtn"      aria-label="Пуск или пауза">ПУСК</button>
+      <button class="pad__right" type="button" data-dir="right" aria-label="Вправо">▶</button>
+      <button class="pad__down"  type="button" data-dir="down"  aria-label="Вниз">▼</button>
+    </div>
+    <p class="hint">свайп по листу · стрелки · пробел — пауза</p>
+  </footer>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var GRID = 17;
+  var BASE_TICK = 150;   // ms per step at the start
+  var MIN_TICK  = 76;
+  var TICK_STEP = 4;     // shaved off per target collected
+  var MAX_STAMPS = 44;
+
+  var canvas   = document.getElementById('canvas');
+  var ctx      = canvas.getContext('2d');
+  var plot     = document.getElementById('plot');
+  var sheet    = document.getElementById('sheet');
+  var card     = document.getElementById('card');
+  var elTitle  = document.getElementById('cardTitle');
+  var elLine   = document.getElementById('cardLine');
+  var elCardSc = document.getElementById('cardScore');
+  var elBtn    = document.getElementById('cardBtn');
+  var elScore  = document.getElementById('score');
+  var elBest   = document.getElementById('best');
+  var elTempo  = document.getElementById('tempo');
+  var elLength = document.getElementById('length');
+  var midBtn   = document.getElementById('midBtn');
+
+  var DIRS = {
+    up:    { x: 0, y: -1 },
+    down:  { x: 0, y: 1 },
+    left:  { x: -1, y: 0 },
+    right: { x: 1, y: 0 }
+  };
+
+  // --- state -------------------------------------------------------------
+
+  var state   = 'idle';        // idle | playing | paused | over | full
+  var cells   = [];            // [0] is the head
+  var prev    = [];            // the same body one step ago, for interpolation
+  var dir     = DIRS.right;
+  var queued  = [];            // buffered turns, so a fast double-turn isn't eaten
+  var food    = { x: 0, y: 0 };
+  var stamps  = [];            // faded registration marks left by collected targets
+  var ripples = [];
+  var score   = 0;
+  var best    = 0;
+  var beatBest = false;
+  var tickMs  = BASE_TICK;
+  var acc     = 0;
+  var lastAt  = 0;
+  var diedAt  = 0;
+  var cell    = 10;
+  var size    = 170;
+  var colors  = {};
+
+  // --- persistence -------------------------------------------------------
+
+  function loadBest() {
+    try {
+      var v = parseInt(window.localStorage.getItem('snake.plotter.best'), 10);
+      return isFinite(v) && v > 0 ? v : 0;
+    } catch (e) { return 0; }
+  }
+
+  function saveBest(v) {
+    try { window.localStorage.setItem('snake.plotter.best', String(v)); } catch (e) {}
+  }
+
+  // --- theme -------------------------------------------------------------
+
+  function readColors() {
+    var s = getComputedStyle(document.documentElement);
+    colors = {
+      gridFine: s.getPropertyValue('--grid-fine').trim(),
+      gridBold: s.getPropertyValue('--grid-bold').trim(),
+      ink:      s.getPropertyValue('--ink').trim(),
+      halo:     s.getPropertyValue('--ink-halo').trim(),
+      paper:    s.getPropertyValue('--paper').trim(),
+      target:   s.getPropertyValue('--target').trim(),
+      stamp:    s.getPropertyValue('--stamp').trim(),
+      muted:    s.getPropertyValue('--muted').trim()
+    };
+  }
+
+  readColors();
+  if (window.matchMedia) {
+    var mq = window.matchMedia('(prefers-color-scheme: dark)');
+    if (mq.addEventListener) mq.addEventListener('change', readColors);
+  }
+  new MutationObserver(readColors).observe(document.documentElement, {
+    attributes: true, attributeFilter: ['data-theme', 'class', 'style']
+  });
+
+  // --- layout ------------------------------------------------------------
+
+  function layout() {
+    var box = plot.getBoundingClientRect();
+    var side = Math.max(140, Math.floor(Math.min(box.width, box.height)));
+    sheet.style.width  = side + 'px';
+    sheet.style.height = side + 'px';
+  }
+
+  function resizeCanvas() {
+    var box = canvas.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    size = Math.min(box.width, box.height);
+    canvas.width  = Math.round(size * dpr);
+    canvas.height = Math.round(size * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cell = size / GRID;
+  }
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () { layout(); resizeCanvas(); }).observe(plot);
+  }
+  window.addEventListener('resize', function () { layout(); resizeCanvas(); });
+  window.addEventListener('orientationchange', function () {
+    setTimeout(function () { layout(); resizeCanvas(); }, 120);
+  });
+
+  // --- game --------------------------------------------------------------
+
+  function pad(n, width) {
+    var s = String(n);
+    while (s.length < width) s = '0' + s;
+    return s;
+  }
+
+  function occupied(x, y) {
+    for (var i = 0; i < cells.length; i++) {
+      if (cells[i].x === x && cells[i].y === y) return true;
+    }
+    return false;
+  }
+
+  function placeFood() {
+    var free = [];
+    for (var y = 0; y < GRID; y++) {
+      for (var x = 0; x < GRID; x++) {
+        if (!occupied(x, y)) free.push({ x: x, y: y });
+      }
+    }
+    if (!free.length) return false;
+    food = free[Math.floor(Math.random() * free.length)];
+    return true;
+  }
+
+  function reset() {
+    var mid = Math.floor(GRID / 2);
+    cells = [
+      { x: mid,     y: mid },
+      { x: mid - 1, y: mid },
+      { x: mid - 2, y: mid }
+    ];
+    prev    = cells.slice();
+    dir     = DIRS.right;
+    queued  = [];
+    stamps  = [];
+    ripples = [];
+    score   = 0;
+    beatBest = false;
+    tickMs  = BASE_TICK;
+    acc     = 0;
+    placeFood();
+    syncReadouts();
+  }
+
+  function syncReadouts() {
+    elScore.textContent  = pad(score, 3);
+    elBest.textContent   = pad(best, 3);
+    elTempo.textContent  = '×' + (BASE_TICK / tickMs).toFixed(1);
+    elLength.textContent = pad(cells.length, 2);
+  }
+
+  function buzz(pattern) {
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
+  }
+
+  function step() {
+    // Apply the next buffered turn that isn't a reversal.
+    while (queued.length) {
+      var next = queued.shift();
+      if (next.x !== -dir.x || next.y !== -dir.y) { dir = next; break; }
+    }
+
+    var head = cells[0];
+    var nx = head.x + dir.x;
+    var ny = head.y + dir.y;
+
+    if (nx < 0 || ny < 0 || nx >= GRID || ny >= GRID) return die();
+
+    var eating = (nx === food.x && ny === food.y);
+
+    for (var i = 0; i < cells.length; i++) {
+      // Stepping into the cell the tail is vacating this very tick is legal.
+      if (cells[i].x === nx && cells[i].y === ny) {
+        if (!eating && i === cells.length - 1 && cells.length > 1) continue;
+        return die();
+      }
+    }
+
+    prev = cells.slice();
+    cells.unshift({ x: nx, y: ny });
+
+    if (eating) {
+      score++;
+      tickMs = Math.max(MIN_TICK, tickMs - TICK_STEP);
+      stamps.push({ x: nx, y: ny });
+      if (stamps.length > MAX_STAMPS) stamps.shift();
+      ripples.push({ x: nx, y: ny, at: performance.now() });
+      if (score > best) { best = score; beatBest = true; saveBest(best); }
+      flick(elScore);
+      buzz(12);
+      if (!placeFood()) {
+        state = 'full';
+        showCard('Лист заполнен', 'Перо прошло каждую клетку. Дальше рисовать негде.', true);
+      }
+    } else {
+      cells.pop();
+    }
+
+    syncReadouts();
+  }
+
+  function die() {
+    state  = 'over';
+    diedAt = performance.now();
+    acc    = tickMs;   // freeze the pen where the last move actually ended
+    buzz([18, 40, 60]);
+    showCard('Столкновение', beatBest ? 'Новый рекорд листа.' : 'Перо упёрлось. Ставим чистый лист.', true);
+    syncReadouts();
+  }
+
+  function flick(el) {
+    el.classList.remove('is-hit');
+    void el.offsetWidth;
+    el.classList.add('is-hit');
+    setTimeout(function () { el.classList.remove('is-hit'); }, 180);
+  }
+
+  // --- card --------------------------------------------------------------
+
+  function showCard(title, line, withScore) {
+    elTitle.textContent  = title;
+    elLine.textContent   = line;
+    elCardSc.textContent = pad(score, 3);
+    elCardSc.hidden      = !withScore;
+    elBtn.textContent    = state === 'paused' ? 'Продолжить'
+                         : state === 'idle'   ? 'Начать'
+                         : 'Заново';
+    card.classList.add('is-open');
+    midBtn.textContent = 'ПУСК';
+  }
+
+  function hideCard() {
+    card.classList.remove('is-open');
+    midBtn.textContent = 'ПАУЗА';
+  }
+
+  function start() {
+    reset();
+    state  = 'playing';
+    lastAt = performance.now();
+    hideCard();
+  }
+
+  function pause() {
+    if (state !== 'playing') return;
+    state = 'paused';
+    showCard('Пауза', 'Перо поднято над листом.', false);
+  }
+
+  function resume() {
+    if (state !== 'paused') return;
+    state  = 'playing';
+    lastAt = performance.now();
+    hideCard();
+  }
+
+  function primary() {
+    if (state === 'playing') pause();
+    else if (state === 'paused') resume();
+    else start();
+  }
+
+  function turn(name) {
+    var d = DIRS[name];
+    if (!d) return;
+    if (state === 'idle' || state === 'over' || state === 'full') { start(); }
+    else if (state === 'paused') { resume(); }
+    if (queued.length < 2) {
+      var last = queued.length ? queued[queued.length - 1] : dir;
+      if (d.x === -last.x && d.y === -last.y) return;   // no U-turns
+      if (d.x === last.x && d.y === last.y) return;     // no duplicates
+      queued.push(d);
+    }
+  }
+
+  // --- input -------------------------------------------------------------
+
+  elBtn.addEventListener('click', primary);
+  midBtn.addEventListener('click', primary);
+
+  // Anywhere on the card works, not just the button.
+  card.addEventListener('click', function (e) { if (e.target === card) primary(); });
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-dir]'), function (b) {
+    b.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      turn(b.getAttribute('data-dir'));
+    });
+  });
+
+  document.addEventListener('keydown', function (e) {
+    var map = {
+      ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+      KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right'
+    };
+    if (map[e.code]) { e.preventDefault(); turn(map[e.code]); return; }
+    if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+      e.preventDefault();
+      primary();
+    }
+  });
+
+  // Swipe: the origin resets after every registered turn, so a single
+  // continuous drag can steer several corners in a row.
+  var swipe = null;
+  var THRESHOLD = 22;
+
+  // Taps that land on the card must reach its button, so those are left alone.
+  function onCard(e) {
+    return !!(e.target && e.target.closest && e.target.closest('.card.is-open'));
+  }
+
+  sheet.addEventListener('touchstart', function (e) {
+    if (onCard(e)) { swipe = null; return; }
+    var t = e.changedTouches[0];
+    swipe = { x: t.clientX, y: t.clientY };
+    e.preventDefault();
+  }, { passive: false });
+
+  sheet.addEventListener('touchmove', function (e) {
+    if (onCard(e)) return;
+    e.preventDefault();
+    if (!swipe) return;
+    var t  = e.changedTouches[0];
+    var dx = t.clientX - swipe.x;
+    var dy = t.clientY - swipe.y;
+    if (Math.abs(dx) < THRESHOLD && Math.abs(dy) < THRESHOLD) return;
+    if (Math.abs(dx) > Math.abs(dy)) turn(dx > 0 ? 'right' : 'left');
+    else turn(dy > 0 ? 'down' : 'up');
+    swipe = { x: t.clientX, y: t.clientY };
+  }, { passive: false });
+
+  sheet.addEventListener('touchend', function (e) {
+    // A tap with no travel starts or resumes the run.
+    if (swipe) {
+      var t = e.changedTouches[0];
+      if (Math.abs(t.clientX - swipe.x) < 6 && Math.abs(t.clientY - swipe.y) < 6 &&
+          (state === 'idle' || state === 'over' || state === 'full')) {
+        start();
+      }
+    }
+    swipe = null;
+  }, { passive: true });
+
+  sheet.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) pause();
+  });
+
+  // --- drawing -----------------------------------------------------------
+
+  function cx(i) { return (i + 0.5) * cell; }
+
+  function drawGrid() {
+    ctx.lineWidth = 1;
+    ctx.lineCap = 'butt';
+    for (var i = 0; i <= GRID; i++) {
+      var bold = (i % 5 === 0);
+      ctx.strokeStyle = bold ? colors.gridBold : colors.gridFine;
+      var p = Math.round(i * cell) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(p, 0); ctx.lineTo(p, size);
+      ctx.moveTo(0, p); ctx.lineTo(size, p);
+      ctx.stroke();
+    }
+  }
+
+  // Collected targets stay on the sheet as small crossed-off marks — a record
+  // of the run, and deliberately unlike the ringed crosshair of a live target.
+  function drawStamps() {
+    ctx.strokeStyle = colors.stamp;
+    ctx.lineWidth = Math.max(1, cell * 0.055);
+    ctx.lineCap = 'round';
+    var r = cell * 0.17;
+    ctx.beginPath();
+    for (var i = 0; i < stamps.length; i++) {
+      var x = cx(stamps[i].x), y = cx(stamps[i].y);
+      ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r);
+      ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r);
+    }
+    ctx.stroke();
+  }
+
+  function drawTarget(now) {
+    var beat = 1 + Math.sin(now / 320) * 0.09;
+    var x = cx(food.x), y = cx(food.y);
+    var r = cell * 0.27 * beat;
+
+    ctx.strokeStyle = colors.target;
+    ctx.fillStyle   = colors.target;
+    ctx.lineWidth   = Math.max(1.2, cell * 0.075);
+
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    var inner = r * 1.35, outer = r * 2.05;
+    ctx.moveTo(x - outer, y); ctx.lineTo(x - inner, y);
+    ctx.moveTo(x + inner, y); ctx.lineTo(x + outer, y);
+    ctx.moveTo(x, y - outer); ctx.lineTo(x, y - inner);
+    ctx.moveTo(x, y + inner); ctx.lineTo(x, y + outer);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1.1, cell * 0.075), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawRipples(now) {
+    for (var i = ripples.length - 1; i >= 0; i--) {
+      var age = (now - ripples[i].at) / 420;
+      if (age >= 1) { ripples.splice(i, 1); continue; }
+      ctx.globalAlpha = (1 - age) * 0.7;
+      ctx.strokeStyle = colors.target;
+      ctx.lineWidth = Math.max(1, cell * 0.06 * (1 - age));
+      ctx.beginPath();
+      ctx.arc(cx(ripples[i].x), cx(ripples[i].y), cell * (0.3 + age * 1.1), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // The body is one continuous stroke. Between two ticks the head slides
+  // forward and the tail retracts, so the pen glides instead of hopping.
+  function bodyPath(t) {
+    var pts = [];
+    var pHead = prev[0] || cells[0];
+    pts.push({
+      x: cx(pHead.x + (cells[0].x - pHead.x) * t),
+      y: cx(pHead.y + (cells[0].y - pHead.y) * t)
+    });
+
+    for (var i = 1; i < cells.length; i++) {
+      pts.push({ x: cx(cells[i].x), y: cx(cells[i].y) });
+    }
+
+    var pTail = prev[prev.length - 1] || cells[cells.length - 1];
+    var cTail = cells[cells.length - 1];
+    pts.push({
+      x: cx(pTail.x + (cTail.x - pTail.x) * t),
+      y: cx(pTail.y + (cTail.y - pTail.y) * t)
+    });
+
+    return pts;
+  }
+
+  function strokePath(pts, width, style) {
+    ctx.strokeStyle = style;
+    ctx.lineWidth   = width;
+    ctx.lineJoin    = 'round';
+    ctx.lineCap     = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+  }
+
+  function drawSnake(t, now) {
+    var pts = bodyPath(t);
+    var dying = (state === 'over') && (now - diedAt < 420);
+    var inkColor = dying ? colors.target : colors.ink;
+
+    strokePath(pts, cell * 0.86, colors.halo);
+    strokePath(pts, cell * 0.56, inkColor);
+
+    // The nib: a filled dot inside a ring, sitting at the head.
+    var h = pts[0];
+    ctx.fillStyle   = colors.paper;
+    ctx.strokeStyle = inkColor;
+    ctx.lineWidth   = Math.max(1.4, cell * 0.1);
+    ctx.beginPath();
+    ctx.arc(h.x, h.y, cell * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = inkColor;
+    ctx.beginPath();
+    ctx.arc(h.x, h.y, cell * 0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (dying) {
+      var age = (now - diedAt) / 420;
+      ctx.globalAlpha = 1 - age;
+      ctx.strokeStyle = colors.target;
+      ctx.lineWidth = Math.max(1, cell * 0.08);
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, cell * (0.3 + age * 1.6), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function draw(now) {
+    if (!cell) return;
+    ctx.clearRect(0, 0, size, size);
+    drawGrid();
+    drawStamps();
+    if (state !== 'full') drawTarget(now);
+    drawRipples(now);
+    drawSnake(Math.min(acc / tickMs, 1), now);
+  }
+
+  // --- loop --------------------------------------------------------------
+
+  function frame(now) {
+    if (state === 'playing') {
+      acc += Math.min(now - lastAt, 250);
+      lastAt = now;
+      while (state === 'playing' && acc >= tickMs) {
+        acc -= tickMs;
+        step();
+      }
+    } else {
+      lastAt = now;
+    }
+    draw(now);
+    requestAnimationFrame(frame);
+  }
+
+  // --- boot --------------------------------------------------------------
+
+  best = loadBest();
+  layout();
+  resizeCanvas();
+  reset();
+  state = 'idle';
+  showCard('Змейка', 'Веди перо по листу. В стену и в себя — нельзя.', false);
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body>
+</html>
